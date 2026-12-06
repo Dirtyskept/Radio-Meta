@@ -44,7 +44,7 @@ var tests = new List<(string Name, Action Test)>
         var now = DateTimeOffset.UtcNow;
         RadioBufferLevelStore.Set("s1", 0.75, now);
         RadioBufferLevelStore.Set("s2", 5, now);
-        RadioBufferLevelStore.Set("s3", 0.4, now - TimeSpan.FromSeconds(20));
+        RadioBufferLevelStore.Set("s3", 0.4, now - TimeSpan.FromSeconds(40));
         var fresh = RadioBufferLevelStore.GetFresh(now).ToDictionary(x => x.SessionId, x => x.Level);
         Equal("2", fresh.Count.ToString(CultureInfo.InvariantCulture));
         Equal("0.75", fresh["s1"].ToString(CultureInfo.InvariantCulture));

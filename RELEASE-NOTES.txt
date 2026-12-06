@@ -7,7 +7,9 @@ a second, or every 10 seconds; also while its tab is in the background), and
 the card shows that level in the accent colour, empty
 as a dim line and dim LIVE. Cards for devices that don't report (Emby's own
 iOS and Android apps, and Embience for now) keep the plain LIVE line. Levels
-are kept in memory only, for at most 15 seconds. To roll back, reinstall the
+are kept in memory only, for at most 30 seconds. The card keeps its last level
+when Emby redraws it or the player briefly reports nothing, so it doesn't jump
+to a full line. To roll back, reinstall the
 v1.3.158 DLL. Everything in v1.3.158 is retained:
 
 Buffer gauge on the LIVE line (trial). In Emby's web big player and

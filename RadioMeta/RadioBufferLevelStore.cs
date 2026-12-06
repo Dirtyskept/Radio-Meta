@@ -12,9 +12,10 @@ namespace RadioMeta;
 /// </summary>
 internal static class RadioBufferLevelStore
 {
-    // Players report at least every 10 s while a station plays; a level older
-    // than this is treated as gone, so the card falls back to the plain line.
-    internal static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(15);
+    // Players report at least every 10 s while a station plays, but browsers
+    // slow timers in background tabs, so a level is kept for 30 s before it is
+    // treated as gone and the card falls back to the plain line.
+    internal static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(30);
 
     private static readonly ConcurrentDictionary<string, (double Level, DateTimeOffset At)> Levels =
         new(StringComparer.OrdinalIgnoreCase);

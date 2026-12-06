@@ -94,8 +94,11 @@ back), Radio Meta puts it back on its next check, within 2.5 seconds.
   also reports that level to Radio Meta for the Dashboard card (POST
   /RadioMeta/MyBufferLevel, only for its own session: when it moves by 10% or
   more (at most once a second), reaches or leaves empty, or every 10 seconds,
-  also while the tab is in the background; nothing without a station). The Dashboard reads the levels once a second while it shows a
-  Radio Meta LIVE line (GET /RadioMeta/BufferLevels, admin only).
+  also while the tab is in the background; nothing without a station; a
+  moment of "unknown" is not reported). The Dashboard reads the levels once a
+  second while it shows a Radio Meta LIVE line (GET /RadioMeta/BufferLevels,
+  admin only) and keeps the last level for a card that Emby redraws. The
+  server keeps a level for 30 seconds.
   Mini-player: on its top line; its elapsed time is
   hidden. Big player: in the slider's place; the time numbers are hidden but
   keep their space. Radio Meta adds one small element to each slider area, one
