@@ -1,7 +1,7 @@
 /* AMD resource loaded through Emby's plugin-resource URL helper and module loader. */
 define([], function () {
 /*
- * Radio Meta 1.3.153 DLL-embedded Emby player integration.
+ * Radio Meta 1.3.158 DLL-embedded Emby player integration.
  *
  * This integration does not patch Emby's nowplayingbar.js or any other player
  * module. The plugin DLL adds one reversible inline bootstrap to the Emby
@@ -28,8 +28,8 @@ define([], function () {
 (function () {
     "use strict";
 
-    var GLOBAL_KEY = "__radioMetaPlayerIntegration1353";
-    var SCRIPT_VERSION = "1.3.153";
+    var GLOBAL_KEY = "__radioMetaPlayerIntegration1358";
+    var SCRIPT_VERSION = "1.3.158";
     if (window[GLOBAL_KEY]) return;
 
     var state = {
@@ -82,8 +82,8 @@ define([], function () {
 
     function log(message, detail) {
         try {
-            if (detail === undefined) console.info("Radio Meta 1.3.153: " + message);
-            else console.info("Radio Meta 1.3.153: " + message, detail);
+            if (detail === undefined) console.info("Radio Meta 1.3.158: " + message);
+            else console.info("Radio Meta 1.3.158: " + message, detail);
         } catch (_) { }
     }
 
@@ -91,7 +91,7 @@ define([], function () {
         var text = String(error && error.message ? error.message : error || "Unknown error");
         if (text === state.lastError) return;
         state.lastError = text;
-        console.warn("Radio Meta 1.3.153: " + message + " (" + text.slice(0, 180) + ")");
+        console.warn("Radio Meta 1.3.158: " + message + " (" + text.slice(0, 180) + ")");
     }
 
     function moduleDefault(moduleValue) {
@@ -317,6 +317,301 @@ define([], function () {
             // Emby redraws the lines itself for the new item.
             releaseBigPlayerLineHold();
         }
+    }
+
+    // ---- LIVE line instead of the progress slider (1.3.154) -------------
+    // A live station has no running time, so Emby's players show an empty
+    // slider and an elapsed time counting up. While one plays, the slider and
+    // the time numbers are replaced by a thin line with "LIVE" in the middle,
+    // as in the owner's EmbyAudio app (LiveBar): rounded line, semi-bold word,
+    // rounded line. Since 1.3.156 the line and the word use the theme colour
+    // of the bar they stand in for, so they follow the theme: in the players
+    // the played part of Emby's slider (.emby-slider-background-lower), on
+    // the Dashboard Emby's progress bar (.itemProgressBarForeground, the
+    // accent colour). Mini-player: on its top line (3 px line, 10 px text).
+    // Big player: in the slider's place, as thick as Emby's slider track
+    // (13 px text), the time numbers kept as empty space so nothing moves.
+    // Display only: Emby's slider is hidden, not changed, and comes back as
+    // soon as an item with a running time is shown. The lock screen and
+    // CarPlay don't use these elements.
+    var LIVE_BAR_CONTAINERS = [".nowPlayingBarPositionContainer", ".videoOsdPositionSliderContainer"];
+    var LIVE_ATTRIBUTE = "data-radiometa-live";
+    // Versioned, so a page that still has an older script's style gets this one too.
+    var LIVE_STYLE_ID = "radiometa-live-bar-style-" + SCRIPT_VERSION;
+    var LIVE_STYLE = [
+        ".radioMetaLiveBar{display:none}",
+        "html[data-radiometa-live] .radioMetaLiveBar{display:flex;align-items:center;position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);pointer-events:none;z-index:2}",
+        "html[data-radiometa-live] .videoOsdPositionSliderContainer{position:relative}",
+        "html[data-radiometa-live] .nowPlayingBarPositionContainer>:not(.radioMetaLiveBar),",
+        "html[data-radiometa-live] .videoOsdPositionSliderContainer>:not(.radioMetaLiveBar),",
+        "html[data-radiometa-live] .videoOsdPositionText,",
+        "html[data-radiometa-live] .videoOsdDurationText,",
+        "html[data-radiometa-live] .nowPlayingBarCurrentTime{visibility:hidden}",
+        // Players: Emby's slider "played" colour (theme text colour at --slider-lower-opacity).
+        ".radioMetaLiveBar{--radiometa-live-color:hsla(var(--theme-text-color-hue),var(--theme-text-color-saturation),var(--theme-text-color-lightness),var(--slider-lower-opacity,.7))}",
+        // Dashboard: Emby's progress bar colour (the theme's accent colour).
+        ".radioMetaLiveCardFooter .radioMetaLiveBar{--radiometa-live-color:hsl(var(--theme-primary-color-hue),var(--theme-primary-color-saturation),var(--theme-primary-color-lightness))}",
+        // opacity:1 overrides an older Radio Meta style still on the page (1.3.154/155 used opacity).
+        ".radioMetaLiveBar-line{flex:1 1 auto;min-width:0;border-radius:999px;background:var(--radiometa-live-color);opacity:1}",
+        // In Emby the played part lies on the slider's track (theme text colour at .3), so
+        // the players' line is drawn the same way to look exactly like it.
+        ".nowPlayingBarPositionContainer .radioMetaLiveBar-line,.videoOsdPositionSliderContainer .radioMetaLiveBar-line{background:linear-gradient(var(--radiometa-live-color),var(--radiometa-live-color)),hsla(var(--theme-text-color-hue),var(--theme-text-color-saturation),var(--theme-text-color-lightness),.3)}",
+        ".radioMetaLiveBar-text{flex:none;font-weight:600;line-height:1;color:var(--radiometa-live-color);opacity:1}",
+        // Buffer gauge (1.3.158), players only: the bright part shows the audio
+        // loaded ahead of what is heard; the rest is the slider's track colour.
+        // --radiometa-fill is set per line by the script; without it the line is full.
+        ".radioMetaLiveBar-gauge .radioMetaLiveBar-line{background:linear-gradient(to right,var(--radiometa-live-color) var(--radiometa-fill,100%),transparent var(--radiometa-fill,100%)),hsla(var(--theme-text-color-hue),var(--theme-text-color-saturation),var(--theme-text-color-lightness),.3)}",
+        ".radioMetaLiveBar-empty .radioMetaLiveBar-text{opacity:.5}",
+        // Two sizes, from EmbyAudio. Small: mini-player and Dashboard card
+        // (12 px strip, 10 px text; 3 px line in the mini-player, Emby's bar
+        // thickness on the Dashboard). Large: big player (30 px strip, 13 px
+        // text, line as thick as Emby's slider track). Gap about 0.6 x the
+        // text size. The text is fixed pixels, so LIVE reads the same size in
+        // the mini-player and on the Dashboard.
+        ".radioMetaLiveBar-small{height:12px;gap:6px}",
+        ".radioMetaLiveBar-small .radioMetaLiveBar-line{height:3px}",
+        ".radioMetaLiveBar-small .radioMetaLiveBar-text{font-size:10px}",
+        ".radioMetaLiveBar-large{height:30px;gap:8px}",
+        // As thick as Emby's slider track (.emby-slider-container: .4em with a mouse, .5em on touch).
+        ".radioMetaLiveBar-large .radioMetaLiveBar-line{height:.4em}",
+        "@media not all and (pointer:fine){.radioMetaLiveBar-large .radioMetaLiveBar-line{height:.5em}}",
+        // Emby's TV layout always uses .5em (emby-slider_tv.css).
+        "html.layout-tv .radioMetaLiveBar-large .radioMetaLiveBar-line{height:.5em}",
+        // Dashboard: as thick as Emby's progress bar (.itemProgressBar, .4em).
+        ".radioMetaLiveCardFooter .radioMetaLiveBar-small .radioMetaLiveBar-line{height:.4em}",
+        ".radioMetaLiveBar-large .radioMetaLiveBar-text{font-size:13px}",
+        // Mini-player: the strip is centred on its top line, where the progress line runs.
+        // TV layout: the mini-player sits in the header and its progress line
+        // runs along the bottom edge, so the strip sits just inside that edge.
+        "html[data-radiometa-live] .headerNowPlaying .nowPlayingBarPositionContainer .radioMetaLiveBar{top:auto;bottom:0;transform:none}",
+        // Dashboard Now Playing card (1.3.155): Emby puts a song's progress bar
+        // in an .innerCardFooter at the top of the card's lower half
+        // (.activeSession .innerCardFooter{top:5.4em}); a live station has
+        // none. Radio Meta adds its own .innerCardFooter there, the height of
+        // Emby's bar as drawn (.itemProgressBar, .4em; measured), with the strip centred on it, so the card keeps
+        // the same height as a song card. Emby's inner footer is white text
+        // with a shadow, meant for pictures; this one uses the card's text colour.
+        ".radioMetaLiveCardFooter{height:.4em;padding:0!important;overflow:visible!important;color:inherit!important;text-shadow:none!important;pointer-events:none}",
+        ".radioMetaLiveCardFooter .radioMetaLiveBar{display:flex;align-items:center;position:absolute;left:0;right:0;top:50%;transform:translateY(-50%)}"
+    ].join("");
+
+    function ensureLiveBarStyle() {
+        if (!document.getElementById || document.getElementById(LIVE_STYLE_ID)) return;
+        var parent = document.head || document.documentElement;
+        if (!parent || !document.createElement) return;
+        var style = document.createElement("style");
+        style.id = LIVE_STYLE_ID;
+        style.textContent = LIVE_STYLE;
+        parent.appendChild(style);
+    }
+
+    function createLiveBar(size) {
+        var bar = document.createElement("div");
+        bar.className = "radioMetaLiveBar radioMetaLiveBar-" + size;
+        bar.setAttribute("aria-hidden", "true");
+        ["radioMetaLiveBar-line", "radioMetaLiveBar-text", "radioMetaLiveBar-line"].forEach(function (part) {
+            var element = document.createElement("span");
+            element.className = part;
+            if (part === "radioMetaLiveBar-text") element.textContent = "LIVE";
+            bar.appendChild(element);
+        });
+        return bar;
+    }
+
+    function ensureLiveBars() {
+        if (!document.querySelectorAll || !document.createElement) return;
+        LIVE_BAR_CONTAINERS.forEach(function (selector) {
+            var size = selector === ".videoOsdPositionSliderContainer" ? "large" : "small";
+            Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function (container) {
+                if (!container || !container.querySelector || container.querySelector(".radioMetaLiveBar")) return;
+                container.appendChild(createLiveBar(size));
+            });
+        });
+    }
+
+    // Dashboard Now Playing card of a session playing a Radio Meta station.
+    // Shown by the card itself, not by the page's live mark: the Dashboard
+    // lists every device, not only this browser.
+    function isOwnLiveFooter(element) {
+        return !!element && element.isConnected !== false && !!element.classList &&
+            element.classList.contains("radioMetaLiveCardFooter");
+    }
+
+    function addDashboardLiveBar(titleElement, original) {
+        var cardBox = titleElement && titleElement.closest ? titleElement.closest(".cardBox") : null;
+        if (!cardBox || !cardBox.querySelector || !document.createElement) return;
+        // Emby's Dashboard updates cards in place, so a saved footer may have
+        // been reused for one of Emby's own elements: forget it then.
+        if (original.createdLiveFooter && !isOwnLiveFooter(original.createdLiveFooter)) original.createdLiveFooter = null;
+        var existing = cardBox.querySelector(".radioMetaLiveCardFooter");
+        // Emby drew a progress bar: the item has a running time, so it isn't live.
+        if (cardBox.querySelector(".cardProgressBarContainer")) {
+            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+            original.createdLiveFooter = null;
+            return;
+        }
+        if (existing) { original.createdLiveFooter = existing; return; }
+        ensureLiveBarStyle();
+        var footer = document.createElement("div");
+        footer.className = "innerCardFooter radioMetaLiveCardFooter";
+        footer.setAttribute("aria-hidden", "true");
+        footer.appendChild(createLiveBar("small"));
+        cardBox.appendChild(footer);
+        original.createdLiveFooter = footer;
+    }
+
+    // Emby only sends displayitemupdated after fetching the new item, so on a
+    // stop or a switch the LIVE line would otherwise stay up for a moment over
+    // the next song or video. Playback signals settle it at once: a stop with
+    // nothing next clears it; a start or state change with an item decides it.
+    function updateLiveBarFromPlaybackEvent(eventName, args) {
+        if (!Array.isArray(args)) return;
+        if (eventName === "playbackstop") {
+            var next = args.some(function (arg) { return !!arg && typeof arg === "object" && !!arg.NextMediaType; });
+            if (!next) updateLiveBar(null);
+            return;
+        }
+        for (var i = 0; i < args.length; i++) {
+            var arg = args[i];
+            if (arg && typeof arg === "object" && arg.NowPlayingItem && typeof arg.NowPlayingItem === "object") {
+                updateLiveBar(arg.NowPlayingItem);
+                return;
+            }
+        }
+    }
+
+    function updateLiveBar(item) {
+        var root = document.documentElement;
+        if (!root || !root.setAttribute) return;
+        if (isLiveAudioStation(item)) {
+            ensureLiveBarStyle();
+            ensureLiveBars();
+            if (root.getAttribute(LIVE_ATTRIBUTE) !== "true") root.setAttribute(LIVE_ATTRIBUTE, "true");
+            startBufferGauge(item && item.Id);
+        } else {
+            if (root.getAttribute(LIVE_ATTRIBUTE) !== null) root.removeAttribute(LIVE_ATTRIBUTE);
+            stopBufferGauge();
+        }
+    }
+
+    // ---- Buffer gauge on the players' LIVE line (1.3.158) -----------------
+    // While a live station plays, the LIVE line in the mini-player and big
+    // player shows how much audio Emby's web player has loaded ahead of what
+    // is heard. The scale adapts to the stream: a full line is a third more
+    // than the most buffer seen in this play, so a normal buffer sits around
+    // 3/4, jumps forward when the stream delivers, and shrinks when it stalls.
+    // Empty leaves only the track and a dimmer LIVE. If the player reports no
+    // buffer, the line stays full as before. Display only; nothing is sent.
+    var BUFFER_GAUGE_INTERVAL_MS = 250;
+    var BUFFER_GAUGE_MIN_SCALE_SECONDS = 2;
+    // The largest buffer slowly fades (to about 60% a minute) so one burst, such
+    // as the stream's opening, doesn't flatten the gauge for the rest of the play.
+    var BUFFER_GAUGE_MAX_DECAY = 0.998;
+    var bufferGauge = { timer: null, itemId: null, maxSeconds: 0, lastFraction: undefined };
+
+    function startBufferGauge(itemId) {
+        var key = itemId == null ? "" : String(itemId);
+        if (bufferGauge.itemId !== key) {
+            bufferGauge.itemId = key;
+            bufferGauge.maxSeconds = 0;
+        }
+        if (bufferGauge.timer || !window.setInterval) return;
+        bufferGauge.timer = window.setInterval(function () {
+            try { updateBufferGauge(); }
+            catch (error) { warn("could not update the LIVE buffer gauge", error); stopBufferGauge(); }
+        }, BUFFER_GAUGE_INTERVAL_MS);
+    }
+
+    function stopBufferGauge() {
+        if (bufferGauge.timer && window.clearInterval) window.clearInterval(bufferGauge.timer);
+        bufferGauge.timer = null;
+        bufferGauge.itemId = null;
+        bufferGauge.maxSeconds = 0;
+        bufferGauge.lastFraction = undefined;
+        setBufferGaugeDisplay(null);
+    }
+
+    // Seconds loaded ahead of the playing position, or null when unknown.
+    // Also reports whether playback is paused (a paused stream keeps loading).
+    function readBufferedSeconds() {
+        var modules = state.modules;
+        var playbackManager = modules && modules.playbackManager;
+        var player = modules && modules.currentPlayer && modules.currentPlayer.get && modules.currentPlayer.get();
+        if (!player || !player.isLocalPlayer || !playbackManager ||
+            typeof playbackManager.getBufferedRanges !== "function") return null;
+        var ranges = playbackManager.getBufferedRanges(player);
+        if (!Array.isArray(ranges) || !ranges.length) return null;
+        // For a local player, currentTime() is the position in ticks, including
+        // the conversion offset, on the same clock as getBufferedRanges().
+        var position = typeof playbackManager.currentTime === "function"
+            ? Number(playbackManager.currentTime(player)) : NaN;
+        if (!isFinite(position)) return null;
+        var slack = 5000000; // half a second, in ticks
+        // Before the first time update the position can read 0 while the loaded
+        // audio starts later (live HLS): unknown, not empty.
+        if (position <= 0 && Number(ranges[0] && ranges[0].start) > slack) return null;
+        for (var i = 0; i < ranges.length; i++) {
+            var start = Number(ranges[i] && ranges[i].start), end = Number(ranges[i] && ranges[i].end);
+            if (isFinite(start) && isFinite(end) && position >= start - slack && position <= end + slack) {
+                return Math.max(0, (end - position) / 10000000);
+            }
+        }
+        return 0;
+    }
+
+    function isPlaybackPaused() {
+        var modules = state.modules;
+        var playbackManager = modules && modules.playbackManager;
+        var player = modules && modules.currentPlayer && modules.currentPlayer.get && modules.currentPlayer.get();
+        try { return !!(player && playbackManager && typeof playbackManager.paused === "function" && playbackManager.paused(player)); }
+        catch (error) { return false; }
+    }
+
+    function updateBufferGauge() {
+        if (document.visibilityState === "hidden") return;
+        var seconds = readBufferedSeconds();
+        if (seconds == null) { showBufferFraction(null); return; }
+        // While paused the stream keeps loading; that doesn't set the scale.
+        if (!isPlaybackPaused()) {
+            bufferGauge.maxSeconds = Math.max(seconds, bufferGauge.maxSeconds * BUFFER_GAUGE_MAX_DECAY);
+        }
+        var scale = Math.max(BUFFER_GAUGE_MIN_SCALE_SECONDS, bufferGauge.maxSeconds * 4 / 3);
+        showBufferFraction(Math.min(1, seconds / scale));
+    }
+
+    // Skips the page work when nothing changed visibly (0.5% steps).
+    function showBufferFraction(fraction) {
+        var rounded = fraction == null ? null : Math.round(fraction * 200) / 200;
+        if (rounded === bufferGauge.lastFraction && !document.querySelector(
+            ".nowPlayingBarPositionContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge), .videoOsdPositionSliderContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge)")) {
+            return;
+        }
+        bufferGauge.lastFraction = rounded;
+        setBufferGaugeDisplay(rounded);
+    }
+
+    // fraction 0..1 of the whole line, or null for "no gauge" (full line).
+    function setBufferGaugeDisplay(fraction) {
+        if (!document.querySelectorAll) return;
+        var selector = ".nowPlayingBarPositionContainer .radioMetaLiveBar, .videoOsdPositionSliderContainer .radioMetaLiveBar";
+        Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function (bar) {
+            var lines = bar.querySelectorAll ? Array.prototype.slice.call(bar.querySelectorAll(".radioMetaLiveBar-line")) : [];
+            if (fraction == null || lines.length !== 2 || !bar.getBoundingClientRect) {
+                bar.classList.remove("radioMetaLiveBar-gauge", "radioMetaLiveBar-empty");
+                lines.forEach(function (line) { line.style.removeProperty("--radiometa-fill"); });
+                return;
+            }
+            var box = bar.getBoundingClientRect();
+            if (!(box.width > 0)) return;
+            var fillEnd = box.left + fraction * box.width;
+            lines.forEach(function (line) {
+                var r = line.getBoundingClientRect();
+                var part = r.width > 0 ? (fillEnd - r.left) / r.width : 0;
+                line.style.setProperty("--radiometa-fill", (Math.max(0, Math.min(1, part)) * 100).toFixed(1) + "%");
+            });
+            bar.classList.add("radioMetaLiveBar-gauge");
+            bar.classList.toggle("radioMetaLiveBar-empty", fraction <= 0);
+        });
     }
 
     function syncLargePlayerStationSlot(container, track, marker) {
@@ -686,6 +981,13 @@ define([], function () {
             if (eventName === "displayitemupdated" && Array.isArray(args)) {
                 try { updateBigPlayerLineHold(args[1] || args[0]); }
                 catch (error) { warn("could not hold the big player's line layout", error); }
+            }
+            if (eventName === "displayitemupdated" && Array.isArray(args)) {
+                try { updateLiveBar(args[1] || args[0]); }
+                catch (error) { warn("could not show the LIVE line", error); }
+            } else if (eventName === "playbackstop" || eventName === "playbackstart" || eventName === "statechange") {
+                try { updateLiveBarFromPlaybackEvent(eventName, args); }
+                catch (error) { warn("could not update the LIVE line", error); }
             }
 
             if (switchedFromTrack) {
@@ -1085,6 +1387,9 @@ define([], function () {
             if (original.createdStationRow && original.createdStationRow.parentNode) {
                 original.createdStationRow.parentNode.removeChild(original.createdStationRow);
             }
+            if (isOwnLiveFooter(original.createdLiveFooter) && original.createdLiveFooter.parentNode) {
+                original.createdLiveFooter.parentNode.removeChild(original.createdLiveFooter);
+            }
         } else if (typeof original === "string") {
             element.innerHTML = original;
         }
@@ -1162,6 +1467,9 @@ define([], function () {
             stationRow.setAttribute("data-radiometa-part", "station");
             stationRow.setAttribute("data-radiometa-station-key", stationKey);
         }
+
+        try { addDashboardLiveBar(element, original); }
+        catch (error) { warn("could not add the LIVE line to the Dashboard card", error); }
 
         // If a future Emby card template adds rows beyond its native third
         // line, hide only additional empty placeholders. The third row is now
@@ -1274,6 +1582,11 @@ define([], function () {
             }
 
             var modules = await loadEmbyModules();
+            // A player page built after the last display update gets its LIVE line here.
+            if (document.documentElement && document.documentElement.getAttribute &&
+                document.documentElement.getAttribute(LIVE_ATTRIBUTE) !== null) {
+                try { ensureLiveBars(); } catch (error) { warn("could not add the LIVE line", error); }
+            }
             if (ensurePlayerHooks(modules)) {
                 // Draw the current song again now that the players can get it.
                 state.lastTrackKey = "";
@@ -1408,6 +1721,14 @@ define([], function () {
             tick();
         });
         window.addEventListener("pagehide", releaseBigPlayerLineHold);
+        window.addEventListener("pagehide", stopBufferGauge);
+        // A page restored from the browser's back/forward cache resumes the gauge.
+        window.addEventListener("pageshow", function (event) {
+            var root = document.documentElement;
+            if (event && event.persisted && root && root.getAttribute && root.getAttribute(LIVE_ATTRIBUTE) !== null) {
+                startBufferGauge(null);
+            }
+        });
         window.addEventListener("pagehide", function () { state.lastDisplayUpdates.clear(); });
         log("DLL-embedded integration started; native player display-item events are bridged without modifying Emby player source files");
     }
@@ -1426,5 +1747,5 @@ define([], function () {
     }, 500);
 }());
 
-    return { version: "1.3.153" };
+    return { version: "1.3.158" };
 });
