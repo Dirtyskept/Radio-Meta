@@ -19,7 +19,7 @@ public sealed class RadioBufferLevelReportResponse
 }
 
 // Any signed-in user: reports the gauge level of the caller's own playback
-// session. Level 0..1; a negative level clears it (no station / unknown).
+// session. Level 0..1; a negative level clears it (the station stopped).
 [Route("/RadioMeta/MyBufferLevel", "POST")]
 [Authenticated]
 public sealed class PostRadioMyBufferLevel : IReturn<RadioBufferLevelReportResponse>
