@@ -38,6 +38,21 @@ var tests = new List<(string Name, Action Test)>
         Equal("Artist", parsed.Artist);
         Equal("Song - Live Version", parsed.SongTitle);
     }),
+    ("Buffer levels are kept per session, clamped, cleared and expired (1.3.159)", () =>
+    {
+        RadioBufferLevelStore.Reset();
+        var now = DateTimeOffset.UtcNow;
+        RadioBufferLevelStore.Set("s1", 0.75, now);
+        RadioBufferLevelStore.Set("s2", 5, now);
+        RadioBufferLevelStore.Set("s3", 0.4, now - TimeSpan.FromSeconds(20));
+        var fresh = RadioBufferLevelStore.GetFresh(now).ToDictionary(x => x.SessionId, x => x.Level);
+        Equal("2", fresh.Count.ToString(CultureInfo.InvariantCulture));
+        Equal("0.75", fresh["s1"].ToString(CultureInfo.InvariantCulture));
+        Equal("1", fresh["s2"].ToString(CultureInfo.InvariantCulture));
+        RadioBufferLevelStore.Clear("s1");
+        Equal("s2", string.Join(",", RadioBufferLevelStore.GetFresh(now).Select(x => x.SessionId)));
+        RadioBufferLevelStore.Reset();
+    }),
     ("Artist repeated at the start of the title is removed (1.3.157)", () =>
     {
         var parsed = RadioStreamTitleParser.SplitStreamTitle("Ella Langley - Ella Langley - Choosin' Texas");
@@ -436,7 +451,7 @@ var tests = new List<(string Name, Action Test)>
 };
 
 var failed = 0;
-Console.WriteLine("Radio Meta v1.3.158 - Offline Metadata Regression Harness");
+Console.WriteLine("Radio Meta v1.3.159 - Offline Metadata Regression Harness");
 Console.WriteLine("Runs the same parsing source used by the plugin. No network, Emby server, or audio is used.");
 Console.WriteLine(new string('-', 72));
 foreach (var item in tests)
