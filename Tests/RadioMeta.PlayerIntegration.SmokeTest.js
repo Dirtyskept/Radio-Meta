@@ -1,5 +1,5 @@
 /*
- * Optional Node.js smoke test for the Radio Meta 1.3.157 embedded player bridge.
+ * Optional Node.js smoke test for the Radio Meta 1.3.158 embedded player bridge.
  * Simulates the Emby module/event contracts and the native display slots used
  * by Emby 4.10.x. It does not replace a live Emby/browser test.
  *
@@ -60,7 +60,12 @@ class FakeElement {
             remove: name => {
                 this.className = this.className.split(/\s+/).filter(x => x && x !== name).join(" ");
             },
-            contains: name => this.className.split(/\s+/).includes(name)
+            contains: name => this.className.split(/\s+/).includes(name),
+            toggle: (name, force) => {
+                const on = force === undefined ? !this.classList.contains(name) : !!force;
+                if (on) this.classList.add(name); else this.classList.remove(name);
+                return on;
+            }
         };
     }
     get firstChild() { return this.children[0] || null; }
@@ -129,6 +134,7 @@ class FakeElement {
                     (selector === ".nowplayingbar-textitems" && child.classList.contains("nowplayingbar-textitems")) ||
                     (selector === '[data-radiometa-part="artist"]' && child.getAttribute("data-radiometa-part") === "artist") ||
                     (selector === ".radioMetaLiveBar" && child.classList.contains("radioMetaLiveBar")) ||
+                    (selector === ".radioMetaLiveBar-line" && child.classList.contains("radioMetaLiveBar-line")) ||
                     (selector === ".radioMetaLiveCardFooter" && child.classList.contains("radioMetaLiveCardFooter")) ||
                     (selector === ".cardProgressBarContainer" && child.classList.contains("cardProgressBarContainer"))) {
                     results.push(child);
@@ -140,6 +146,15 @@ class FakeElement {
         return results;
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    // Layout for the buffer-gauge test: a 200 px LIVE line whose two segments
+    // are 90 px each (0-90 and 110-200) around the word.
+    getBoundingClientRect() {
+        if (this.classList.contains("radioMetaLiveBar")) return { left: 0, width: 200 };
+        if (this.classList.contains("radioMetaLiveBar-line") && this.parentElement) {
+            return this.parentElement.children.indexOf(this) === 0 ? { left: 0, width: 90 } : { left: 110, width: 90 };
+        }
+        return { left: 0, width: 0 };
+    }
     closest(selector) {
         const name = selector.charAt(0) === "." ? selector.slice(1) : null;
         for (let node = this; node; node = node.parentElement) {
@@ -241,7 +256,13 @@ const playbackManagerPrototype = {
         return Promise.resolve({ Items: [queuedOtherItem, localItem], TotalRecordCount: 2 });
     }
 };
+// Buffer-gauge test: what the fake player reports as loaded, in seconds.
+const fakeBuffer = { enabled: false, position: 100, end: 118, paused: false };
+const intervalCallbacks = [];
 const playbackManager = Object.assign(Object.create(playbackManagerPrototype), {
+    getBufferedRanges() { return fakeBuffer.enabled ? [{ start: 0, end: fakeBuffer.end * 1e7 }] : []; },
+    currentTime() { return fakeBuffer.position * 1e7; },
+    paused() { return fakeBuffer.paused; },
     currentItem(currentPlayerValue) { return currentPlayerValue.currentItem(); },
     getPlayerState(currentPlayerValue) {
         return {
@@ -347,6 +368,8 @@ const testLiveBar = process.env.RADIOMETA_TEST_LIVE_BAR === "1";
 // polls: no duplicates, removed when Emby draws a progress bar, back when it
 // goes, and removed when Radio Meta stops labelling the card.
 const testDashboardLive = process.env.RADIOMETA_TEST_DASHBOARD_LIVE === "1";
+// RADIOMETA_TEST_BUFFER_GAUGE=1: the players' LIVE line shows the buffer (1.3.158).
+const testBufferGauge = process.env.RADIOMETA_TEST_BUFFER_GAUGE === "1";
 let dashboardHidden = false;
 const htmlRoot = new FakeElement("html");
 const headElement = new FakeElement("head");
@@ -431,12 +454,21 @@ const documentStub = {
             if (dashboardHidden) return null;
             return dashboardRoot;
         }
+        if (selector.indexOf(".radioMetaLiveBar:not(.radioMetaLiveBar-gauge)") >= 0) {
+            return miniPositionContainer.children.concat(bigPositionContainer.children)
+                .find(child => child.classList.contains("radioMetaLiveBar") && !child.classList.contains("radioMetaLiveBar-gauge")) || null;
+        }
         return null;
     },
     querySelectorAll(selector) {
         if (selector === ".videoOsdText") return [fullPlayerContainer];
         if (selector === '[data-radiometa-player-integration="1"]') {
             return dashboardTitle.getAttribute("data-radiometa-player-integration") === "1" ? [dashboardTitle] : [];
+        }
+        if (selector === ".nowPlayingBarPositionContainer .radioMetaLiveBar, .videoOsdPositionSliderContainer .radioMetaLiveBar") {
+            // The buffer gauge (1.3.158) reads only the LIVE lines in the slider areas.
+            return miniPositionContainer.children.concat(bigPositionContainer.children)
+                .filter(child => child.classList.contains("radioMetaLiveBar"));
         }
         if (selector === ".nowPlayingBarPositionContainer") return [miniPositionContainer];
         if (selector === ".videoOsdPositionSliderContainer") return [bigPositionContainer];
@@ -452,7 +484,7 @@ const windowStub = {
     ApiClient: apiClient,
     Emby: emby,
     location: { hash: "#!/dashboard" },
-    setInterval(callback) { callback(); return 1; },
+    setInterval(callback) { intervalCallbacks.push(callback); callback(); return intervalCallbacks.length; },
     clearInterval() { },
     // Timers are queued, not run, so the test controls when the next poll happens.
     setTimeout(callback) { pendingTimers.push(callback); return pendingTimers.length; },
@@ -503,6 +535,7 @@ setTimeout(() => {
     if (testPageHide) { runPageHideTest(); return; }
     if (testLiveBar) { runLiveBarTest(); return; }
     if (testDashboardLive) { runDashboardLiveTest(); return; }
+    if (testBufferGauge) { runBufferGaugeTest(); return; }
     // The first poll shows the song at once and starts the artist lookup. With a
     // library artist, the link is added on the next poll from the cache.
     if (libraryHasArtist) runNextPoll(checkResults);
@@ -510,7 +543,7 @@ setTimeout(() => {
 }, 40);
 
 function checkResults() {
-    const integration = windowStub.__radioMetaPlayerIntegration1357;
+    const integration = windowStub.__radioMetaPlayerIntegration1358;
     const activeTrack = integration && integration.activeTrack;
     const result = {
         activeTrack: activeTrack && { song: activeTrack.song, artist: activeTrack.artist, station: activeTrack.station },
@@ -890,7 +923,7 @@ function runBigPlayerOpenTest() {
 }
 
 function checkOutdatedScript() {
-    const integration = windowStub.__radioMetaPlayerIntegration1357;
+    const integration = windowStub.__radioMetaPlayerIntegration1358;
     setTimeout(function () {
         const failures = [];
         if (versionChecks.length !== 1) failures.push("expected one version check, got " + versionChecks.length);
@@ -907,7 +940,7 @@ function checkOutdatedScript() {
 }
 
 function runPageHideTest() {
-    const integration = windowStub.__radioMetaPlayerIntegration1357;
+    const integration = windowStub.__radioMetaPlayerIntegration1358;
     const failures = [];
     function expect(condition, message) { if (!condition) failures.push(message); }
     function hookInPlace() {
@@ -977,6 +1010,11 @@ function runLiveBarTest() {
     expect(liveStyle.indexOf(".radioMetaLiveBar-large .radioMetaLiveBar-line{height:.4em}") >= 0 && liveStyle.indexOf("html.layout-tv .radioMetaLiveBar-large .radioMetaLiveBar-line{height:.5em}") >= 0, "the big player's LIVE line is not as thick as Emby's slider");
     expect(liveStyle.indexOf(".radioMetaLiveCardFooter .radioMetaLiveBar-small .radioMetaLiveBar-line{height:.4em}") >= 0, "the Dashboard LIVE line is not as thick as Emby's progress bar");
     expect(liveStyle.indexOf(".radioMetaLiveBar-small .radioMetaLiveBar-line{height:3px}") >= 0, "the mini-player LIVE line is no longer 3 px");
+
+    // 1.3.158: buffer gauge styles (the fill is set per line by the script).
+    expect(liveStyle.indexOf(".radioMetaLiveBar-gauge .radioMetaLiveBar-line{background:linear-gradient(to right,var(--radiometa-live-color) var(--radiometa-fill,100%)") >= 0, "the buffer gauge style is missing");
+    expect(liveStyle.indexOf(".radioMetaLiveBar-empty .radioMetaLiveBar-text{opacity:.5}") >= 0, "the empty-buffer style is missing");
+    expect(liveStyle.indexOf(".radioMetaLiveCardFooter .radioMetaLiveBar-gauge") < 0, "the Dashboard card must not get the buffer gauge");
 
     // A second update must not add a second line or style.
     events.trigger(miniPlayerOsd, "displayitemupdated", [item, Object.assign({}, item), {}]);
@@ -1049,4 +1087,47 @@ function runDashboardLiveTest() {
             });
         });
     });
+}
+
+function runBufferGaugeTest() {
+    const failures = [];
+    const bar = () => miniPositionContainer.children.find(child => child.classList.contains("radioMetaLiveBar"));
+    const fills = () => bar().children.filter(c => c.classList.contains("radioMetaLiveBar-line")).map(c => c.style.getPropertyValue("--radiometa-fill"));
+    const tick = () => intervalCallbacks.slice().forEach(callback => callback());
+    function expect(condition, message) { if (!condition) failures.push(message + " (fills " + fills().join(",") + ", class " + bar().className + ")"); }
+
+    events.trigger(miniPlayerOsd, "displayitemupdated", [item, Object.assign({}, item), {}]);
+    tick();
+    expect(!bar().classList.contains("radioMetaLiveBar-gauge"), "with no buffer reported the line should stay full");
+
+    fakeBuffer.enabled = true; fakeBuffer.position = 100; fakeBuffer.end = 118; // 18 s, first reading
+    tick();
+    expect(bar().classList.contains("radioMetaLiveBar-gauge"), "a reported buffer should turn the gauge on");
+    expect(fills()[0] === "100.0%" && fills()[1] === "44.4%", "the first buffer reading should fill 3/4 of the line");
+
+    fakeBuffer.end = 104; // draining to 4 s
+    tick();
+    expect(parseFloat(fills()[0]) > 30 && parseFloat(fills()[0]) < 45 && fills()[1] === "0.0%", "a draining buffer should shrink the bright part");
+
+    fakeBuffer.end = 100; // nothing left
+    tick();
+    expect(bar().classList.contains("radioMetaLiveBar-empty") && fills()[0] === "0.0%", "an empty buffer should leave only the track and a dim LIVE");
+
+    fakeBuffer.paused = true; fakeBuffer.end = 160; // paused: 60 s loads, but must not set the scale
+    tick();
+    fakeBuffer.paused = false; fakeBuffer.end = 118;
+    tick();
+    expect(parseFloat(fills()[1]) > 40 && parseFloat(fills()[1]) < 50, "a pause must not stretch the scale");
+    expect(!bar().classList.contains("radioMetaLiveBar-empty"), "the dim LIVE should go once audio is buffered again");
+
+    const ordinarySong = { Id: "music-item-gauge-test", Name: "Ordinary Song", MediaType: "Audio", Type: "Audio", RunTimeTicks: 2000000000 };
+    events.trigger(miniPlayerOsd, "displayitemupdated", [ordinarySong, Object.assign({}, ordinarySong), {}]);
+    expect(!bar().classList.contains("radioMetaLiveBar-gauge") && fills()[0] === "", "a song should end the gauge");
+
+    if (failures.length) {
+        console.error("FAIL: buffer gauge: " + failures.join("; ") + ".");
+        process.exitCode = 1;
+        return;
+    }
+    console.log("PASS: the LIVE line stays full with no buffer report, fills 3/4 on the first reading, shrinks as the buffer drains, shows empty with a dim LIVE, ignores what loads while paused, and stops for a song.");
 }

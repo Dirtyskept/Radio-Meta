@@ -1,4 +1,13 @@
-Radio Meta v1.3.157 Mainline Source
+Radio Meta v1.3.158 Mainline Source
+
+Buffer gauge on the LIVE line (trial). In Emby's web big player and
+mini-player, the LIVE line now also shows how much audio is loaded ahead of
+what you hear: the bright part normally sits around 3/4, jumps forward when
+the stream delivers more, and shrinks when it stalls. When nothing is left,
+only the dim line and a dimmer LIVE remain. If the player reports no buffer,
+the line stays full as before. The Dashboard card, the lock screen and CarPlay
+are unchanged. To roll back, reinstall the v1.3.157 DLL. Everything in
+v1.3.157 is retained:
 
 Repeated artist removed from song titles. Some stations send the artist twice,
 e.g. "Ella Langley - Ella Langley - Choosin' Texas", which showed as the song

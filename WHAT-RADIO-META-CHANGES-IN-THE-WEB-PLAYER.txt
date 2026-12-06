@@ -88,7 +88,10 @@ back), Radio Meta puts it back on its next check, within 2.5 seconds.
 - LIVE line (since 1.3.154): while a live station plays (audio with no running
   time), a thin line with "LIVE" in the middle replaces the progress slider,
   as in the EmbyAudio app, in the theme colour of the bar it stands in for
-  (since 1.3.156). Mini-player: on its top line; its elapsed time is
+  (since 1.3.156). Since 1.3.158 the players' LIVE line is also a buffer
+  gauge: its bright part shows the audio loaded ahead of what is heard (read
+  from Emby's player about four times a second; display only, nothing sent).
+  Mini-player: on its top line; its elapsed time is
   hidden. Big player: in the slider's place; the time numbers are hidden but
   keep their space. Radio Meta adds one small element to each slider area, one
   <style> element, and the attribute data-radiometa-live on the page's <html>

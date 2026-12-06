@@ -1,7 +1,7 @@
 /* AMD resource loaded through Emby's plugin-resource URL helper and module loader. */
 define([], function () {
 /*
- * Radio Meta 1.3.157 DLL-embedded Emby player integration.
+ * Radio Meta 1.3.158 DLL-embedded Emby player integration.
  *
  * This integration does not patch Emby's nowplayingbar.js or any other player
  * module. The plugin DLL adds one reversible inline bootstrap to the Emby
@@ -28,8 +28,8 @@ define([], function () {
 (function () {
     "use strict";
 
-    var GLOBAL_KEY = "__radioMetaPlayerIntegration1357";
-    var SCRIPT_VERSION = "1.3.157";
+    var GLOBAL_KEY = "__radioMetaPlayerIntegration1358";
+    var SCRIPT_VERSION = "1.3.158";
     if (window[GLOBAL_KEY]) return;
 
     var state = {
@@ -82,8 +82,8 @@ define([], function () {
 
     function log(message, detail) {
         try {
-            if (detail === undefined) console.info("Radio Meta 1.3.157: " + message);
-            else console.info("Radio Meta 1.3.157: " + message, detail);
+            if (detail === undefined) console.info("Radio Meta 1.3.158: " + message);
+            else console.info("Radio Meta 1.3.158: " + message, detail);
         } catch (_) { }
     }
 
@@ -91,7 +91,7 @@ define([], function () {
         var text = String(error && error.message ? error.message : error || "Unknown error");
         if (text === state.lastError) return;
         state.lastError = text;
-        console.warn("Radio Meta 1.3.157: " + message + " (" + text.slice(0, 180) + ")");
+        console.warn("Radio Meta 1.3.158: " + message + " (" + text.slice(0, 180) + ")");
     }
 
     function moduleDefault(moduleValue) {
@@ -357,6 +357,11 @@ define([], function () {
         // the players' line is drawn the same way to look exactly like it.
         ".nowPlayingBarPositionContainer .radioMetaLiveBar-line,.videoOsdPositionSliderContainer .radioMetaLiveBar-line{background:linear-gradient(var(--radiometa-live-color),var(--radiometa-live-color)),hsla(var(--theme-text-color-hue),var(--theme-text-color-saturation),var(--theme-text-color-lightness),.3)}",
         ".radioMetaLiveBar-text{flex:none;font-weight:600;line-height:1;color:var(--radiometa-live-color);opacity:1}",
+        // Buffer gauge (1.3.158), players only: the bright part shows the audio
+        // loaded ahead of what is heard; the rest is the slider's track colour.
+        // --radiometa-fill is set per line by the script; without it the line is full.
+        ".radioMetaLiveBar-gauge .radioMetaLiveBar-line{background:linear-gradient(to right,var(--radiometa-live-color) var(--radiometa-fill,100%),transparent var(--radiometa-fill,100%)),hsla(var(--theme-text-color-hue),var(--theme-text-color-saturation),var(--theme-text-color-lightness),.3)}",
+        ".radioMetaLiveBar-empty .radioMetaLiveBar-text{opacity:.5}",
         // Two sizes, from EmbyAudio. Small: mini-player and Dashboard card
         // (12 px strip, 10 px text; 3 px line in the mini-player, Emby's bar
         // thickness on the Dashboard). Large: big player (30 px strip, 13 px
@@ -482,9 +487,131 @@ define([], function () {
             ensureLiveBarStyle();
             ensureLiveBars();
             if (root.getAttribute(LIVE_ATTRIBUTE) !== "true") root.setAttribute(LIVE_ATTRIBUTE, "true");
-        } else if (root.getAttribute(LIVE_ATTRIBUTE) !== null) {
-            root.removeAttribute(LIVE_ATTRIBUTE);
+            startBufferGauge(item && item.Id);
+        } else {
+            if (root.getAttribute(LIVE_ATTRIBUTE) !== null) root.removeAttribute(LIVE_ATTRIBUTE);
+            stopBufferGauge();
         }
+    }
+
+    // ---- Buffer gauge on the players' LIVE line (1.3.158) -----------------
+    // While a live station plays, the LIVE line in the mini-player and big
+    // player shows how much audio Emby's web player has loaded ahead of what
+    // is heard. The scale adapts to the stream: a full line is a third more
+    // than the most buffer seen in this play, so a normal buffer sits around
+    // 3/4, jumps forward when the stream delivers, and shrinks when it stalls.
+    // Empty leaves only the track and a dimmer LIVE. If the player reports no
+    // buffer, the line stays full as before. Display only; nothing is sent.
+    var BUFFER_GAUGE_INTERVAL_MS = 250;
+    var BUFFER_GAUGE_MIN_SCALE_SECONDS = 2;
+    // The largest buffer slowly fades (to about 60% a minute) so one burst, such
+    // as the stream's opening, doesn't flatten the gauge for the rest of the play.
+    var BUFFER_GAUGE_MAX_DECAY = 0.998;
+    var bufferGauge = { timer: null, itemId: null, maxSeconds: 0, lastFraction: undefined };
+
+    function startBufferGauge(itemId) {
+        var key = itemId == null ? "" : String(itemId);
+        if (bufferGauge.itemId !== key) {
+            bufferGauge.itemId = key;
+            bufferGauge.maxSeconds = 0;
+        }
+        if (bufferGauge.timer || !window.setInterval) return;
+        bufferGauge.timer = window.setInterval(function () {
+            try { updateBufferGauge(); }
+            catch (error) { warn("could not update the LIVE buffer gauge", error); stopBufferGauge(); }
+        }, BUFFER_GAUGE_INTERVAL_MS);
+    }
+
+    function stopBufferGauge() {
+        if (bufferGauge.timer && window.clearInterval) window.clearInterval(bufferGauge.timer);
+        bufferGauge.timer = null;
+        bufferGauge.itemId = null;
+        bufferGauge.maxSeconds = 0;
+        bufferGauge.lastFraction = undefined;
+        setBufferGaugeDisplay(null);
+    }
+
+    // Seconds loaded ahead of the playing position, or null when unknown.
+    // Also reports whether playback is paused (a paused stream keeps loading).
+    function readBufferedSeconds() {
+        var modules = state.modules;
+        var playbackManager = modules && modules.playbackManager;
+        var player = modules && modules.currentPlayer && modules.currentPlayer.get && modules.currentPlayer.get();
+        if (!player || !player.isLocalPlayer || !playbackManager ||
+            typeof playbackManager.getBufferedRanges !== "function") return null;
+        var ranges = playbackManager.getBufferedRanges(player);
+        if (!Array.isArray(ranges) || !ranges.length) return null;
+        // For a local player, currentTime() is the position in ticks, including
+        // the conversion offset, on the same clock as getBufferedRanges().
+        var position = typeof playbackManager.currentTime === "function"
+            ? Number(playbackManager.currentTime(player)) : NaN;
+        if (!isFinite(position)) return null;
+        var slack = 5000000; // half a second, in ticks
+        // Before the first time update the position can read 0 while the loaded
+        // audio starts later (live HLS): unknown, not empty.
+        if (position <= 0 && Number(ranges[0] && ranges[0].start) > slack) return null;
+        for (var i = 0; i < ranges.length; i++) {
+            var start = Number(ranges[i] && ranges[i].start), end = Number(ranges[i] && ranges[i].end);
+            if (isFinite(start) && isFinite(end) && position >= start - slack && position <= end + slack) {
+                return Math.max(0, (end - position) / 10000000);
+            }
+        }
+        return 0;
+    }
+
+    function isPlaybackPaused() {
+        var modules = state.modules;
+        var playbackManager = modules && modules.playbackManager;
+        var player = modules && modules.currentPlayer && modules.currentPlayer.get && modules.currentPlayer.get();
+        try { return !!(player && playbackManager && typeof playbackManager.paused === "function" && playbackManager.paused(player)); }
+        catch (error) { return false; }
+    }
+
+    function updateBufferGauge() {
+        if (document.visibilityState === "hidden") return;
+        var seconds = readBufferedSeconds();
+        if (seconds == null) { showBufferFraction(null); return; }
+        // While paused the stream keeps loading; that doesn't set the scale.
+        if (!isPlaybackPaused()) {
+            bufferGauge.maxSeconds = Math.max(seconds, bufferGauge.maxSeconds * BUFFER_GAUGE_MAX_DECAY);
+        }
+        var scale = Math.max(BUFFER_GAUGE_MIN_SCALE_SECONDS, bufferGauge.maxSeconds * 4 / 3);
+        showBufferFraction(Math.min(1, seconds / scale));
+    }
+
+    // Skips the page work when nothing changed visibly (0.5% steps).
+    function showBufferFraction(fraction) {
+        var rounded = fraction == null ? null : Math.round(fraction * 200) / 200;
+        if (rounded === bufferGauge.lastFraction && !document.querySelector(
+            ".nowPlayingBarPositionContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge), .videoOsdPositionSliderContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge)")) {
+            return;
+        }
+        bufferGauge.lastFraction = rounded;
+        setBufferGaugeDisplay(rounded);
+    }
+
+    // fraction 0..1 of the whole line, or null for "no gauge" (full line).
+    function setBufferGaugeDisplay(fraction) {
+        if (!document.querySelectorAll) return;
+        var selector = ".nowPlayingBarPositionContainer .radioMetaLiveBar, .videoOsdPositionSliderContainer .radioMetaLiveBar";
+        Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function (bar) {
+            var lines = bar.querySelectorAll ? Array.prototype.slice.call(bar.querySelectorAll(".radioMetaLiveBar-line")) : [];
+            if (fraction == null || lines.length !== 2 || !bar.getBoundingClientRect) {
+                bar.classList.remove("radioMetaLiveBar-gauge", "radioMetaLiveBar-empty");
+                lines.forEach(function (line) { line.style.removeProperty("--radiometa-fill"); });
+                return;
+            }
+            var box = bar.getBoundingClientRect();
+            if (!(box.width > 0)) return;
+            var fillEnd = box.left + fraction * box.width;
+            lines.forEach(function (line) {
+                var r = line.getBoundingClientRect();
+                var part = r.width > 0 ? (fillEnd - r.left) / r.width : 0;
+                line.style.setProperty("--radiometa-fill", (Math.max(0, Math.min(1, part)) * 100).toFixed(1) + "%");
+            });
+            bar.classList.add("radioMetaLiveBar-gauge");
+            bar.classList.toggle("radioMetaLiveBar-empty", fraction <= 0);
+        });
     }
 
     function syncLargePlayerStationSlot(container, track, marker) {
@@ -1594,6 +1721,14 @@ define([], function () {
             tick();
         });
         window.addEventListener("pagehide", releaseBigPlayerLineHold);
+        window.addEventListener("pagehide", stopBufferGauge);
+        // A page restored from the browser's back/forward cache resumes the gauge.
+        window.addEventListener("pageshow", function (event) {
+            var root = document.documentElement;
+            if (event && event.persisted && root && root.getAttribute && root.getAttribute(LIVE_ATTRIBUTE) !== null) {
+                startBufferGauge(null);
+            }
+        });
         window.addEventListener("pagehide", function () { state.lastDisplayUpdates.clear(); });
         log("DLL-embedded integration started; native player display-item events are bridged without modifying Emby player source files");
     }
@@ -1612,5 +1747,5 @@ define([], function () {
     }, 500);
 }());
 
-    return { version: "1.3.157" };
+    return { version: "1.3.158" };
 });
