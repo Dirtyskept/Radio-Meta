@@ -58,8 +58,17 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
             };
         }
 
+        if (request.BufferBar is not null && !PluginConfiguration.IsBufferBarChoice(request.BufferBar))
+        {
+            return new RadioPathSettingsResponse
+            {
+                Error = "Buffer bar must be Classic, 30, 45, 60 or 120 seconds."
+            };
+        }
+
         var configuration = plugin.Configuration;
         var previousTargetLufs = configuration.StationLevelTargetLufs;
+        var previousBufferBar = configuration.BufferBar;
         var previousStationFolder = configuration.StationFolder;
         var previousFfprobePath = configuration.FfprobePath;
         var previousAdaptiveRouting = configuration.EnableAdaptiveMetadataRouting;
@@ -69,6 +78,7 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
         configuration.EnableAdaptiveMetadataRouting = request.EnableAdaptiveMetadataRouting ?? previousAdaptiveRouting;
         configuration.EnableStationsOutsideFolder = request.EnableStationsOutsideFolder ?? previousOutsideFolder;
         if (targetLufs.HasValue) configuration.StationLevelTargetLufs = Math.Round(targetLufs.Value, 1);
+        if (request.BufferBar is not null) configuration.BufferBar = request.BufferBar.Trim().ToLowerInvariant();
 
         // Recorded for Diagnostics and the Emby log (1.3.153): which device saved,
         // and whether each path was set, changed, cleared or left alone.
@@ -104,6 +114,7 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
             configuration.EnableAdaptiveMetadataRouting = previousAdaptiveRouting;
             configuration.EnableStationsOutsideFolder = previousOutsideFolder;
             configuration.StationLevelTargetLufs = previousTargetLufs;
+            configuration.BufferBar = previousBufferBar;
             return new RadioPathSettingsResponse
             {
                 Error = "The path settings could not be saved to the plugin XML configuration."
@@ -187,7 +198,8 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
             FfprobeAvailable = !string.IsNullOrWhiteSpace(resolvedFfprobe) && File.Exists(resolvedFfprobe),
             EnableAdaptiveMetadataRouting = plugin.Configuration.EnableAdaptiveMetadataRouting,
             EnableStationsOutsideFolder = plugin.Configuration.EnableStationsOutsideFolder,
-            StationLevelTargetLufs = plugin.GetStationLevelTargetLufs()
+            StationLevelTargetLufs = plugin.GetStationLevelTargetLufs(),
+            BufferBar = plugin.GetBufferBar()
         };
     }
 }

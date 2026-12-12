@@ -1,8 +1,8 @@
 define([], function () {
     'use strict';
 
-    window.__radioMetaDashboardControllerInfo_v1363 = {
-        version: '1.3.163',
+    window.__radioMetaDashboardControllerInfo_v1364 = {
+        version: '1.3.164',
         initialized: true,
         sourceMode: 'bundled-source-sections',
         sections: [
@@ -2358,6 +2358,9 @@ define([], function () {
                         // Missing values from an older server default to on.
                         outsideFolderInput.checked = getValue(data, 'EnableStationsOutsideFolder', 'enableStationsOutsideFolder') !== false;
                     }
+                    var bufferBarSelect = radioMetaById('radioBufferBar');
+                    var bufferBarValue = getValue(data, 'BufferBar', 'bufferBar');
+                    if (bufferBarSelect && bufferBarValue) bufferBarSelect.value = String(bufferBarValue);
                     var levelTargetInput = radioMetaById('radioStationLevelTarget');
                     var levelTarget = getValue(data, 'StationLevelTargetLufs', 'stationLevelTargetLufs');
                     if (levelTargetInput && typeof levelTarget === 'number' && isFinite(levelTarget)) {
@@ -2455,7 +2458,8 @@ define([], function () {
                     EnableAdaptiveMetadataRouting: adaptiveRoutingInput.checked,
                     // Sent only when the checkbox exists, so the saved value is otherwise kept.
                     EnableStationsOutsideFolder: outsideFolderInput ? outsideFolderInput.checked : undefined,
-                    StationLevelTargetLufs: levelTarget
+                    StationLevelTargetLufs: levelTarget,
+                    BufferBar: radioMetaById('radioBufferBar') ? radioMetaById('radioBufferBar').value : undefined
                 }),
                 contentType: 'application/json',
                 dataType: 'json'
@@ -2484,6 +2488,9 @@ define([], function () {
                 }
                 if (outsideFolderInput && replyHas('EnableStationsOutsideFolder', 'enableStationsOutsideFolder')) {
                     outsideFolderInput.checked = getValue(data, 'EnableStationsOutsideFolder', 'enableStationsOutsideFolder') !== false;
+                }
+                if (radioMetaById('radioBufferBar') && replyHas('BufferBar', 'bufferBar')) {
+                    radioMetaById('radioBufferBar').value = String(getValue(data, 'BufferBar', 'bufferBar'));
                 }
                 if (levelTargetInput && replyHas('StationLevelTargetLufs', 'stationLevelTargetLufs')) {
                     levelTargetInput.value = String(getValue(data, 'StationLevelTargetLufs', 'stationLevelTargetLufs'));
@@ -3291,7 +3298,7 @@ define([], function () {
 
             var checks = [];
             var startedAt = new Date();
-            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1363;
+            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1364;
             diagnosticAddCheck(checks,
                 dashboardControllerInfo && dashboardControllerInfo.initialized === true ? 'PASS' : 'WARN',
                 'Dashboard controller bundle',
@@ -3399,7 +3406,7 @@ define([], function () {
 
                 var localPlayerItemId = '';
                 try {
-                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1363;
+                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1364;
                     var bridgePlayer = bridgeForSessionMatch && bridgeForSessionMatch.modules &&
                         bridgeForSessionMatch.modules.currentPlayer && bridgeForSessionMatch.modules.currentPlayer.get();
                     var bridgeItem = bridgePlayer && bridgeForSessionMatch.modules.playbackManager &&
@@ -3611,7 +3618,7 @@ define([], function () {
                     var bridgeLookupWindow = window;
                     for (var bridgeLookupDepth = 0; bridgeLookupDepth < 5; bridgeLookupDepth++) {
                         try {
-                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1363 || null;
+                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1364 || null;
                             if (browserPlayerBridge || !bridgeLookupWindow.parent || bridgeLookupWindow.parent === bridgeLookupWindow) break;
                             bridgeLookupWindow = bridgeLookupWindow.parent;
                         } catch (_) {

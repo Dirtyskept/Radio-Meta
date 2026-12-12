@@ -1,5 +1,5 @@
 /*
- * Optional Node.js smoke test for the Radio Meta 1.3.163 embedded player bridge.
+ * Optional Node.js smoke test for the Radio Meta 1.3.164 embedded player bridge.
  * Simulates the Emby module/event contracts and the native display slots used
  * by Emby 4.10.x. It does not replace a live Emby/browser test.
  *
@@ -138,6 +138,7 @@ class FakeElement {
                     (selector === ".radioMetaLiveCardFooter" && child.classList.contains("radioMetaLiveCardFooter")) ||
                     (selector === ".cardProgressBarContainer" && child.classList.contains("cardProgressBarContainer")) ||
                     (selector === ".cardBox" && child.classList.contains("cardBox")) ||
+                    (selector === ".radioMetaBufferTime" && child.classList.contains("radioMetaBufferTime")) ||
                     (selector === ".card[data-index]" && child.classList.contains("card") && child.getAttribute("data-index") !== null)) {
                     results.push(child);
                 }
@@ -396,6 +397,8 @@ const testDashboardGauge = process.env.RADIOMETA_TEST_DASHBOARD_GAUGE === "1";
 // RADIOMETA_TEST_DASHBOARD_ALL_LIVE=1: every live station's card gets the LIVE
 // line, also without song info; a song's card doesn't (1.3.162).
 const testDashboardAllLive = process.env.RADIOMETA_TEST_DASHBOARD_ALL_LIVE === "1";
+// RADIOMETA_TEST_BUFFER_TIMES=1: the 45 s "bar with times" (1.3.164).
+const testBufferTimes = process.env.RADIOMETA_TEST_BUFFER_TIMES === "1";
 let dashboardHidden = false;
 const htmlRoot = new FakeElement("html");
 const headElement = new FakeElement("head");
@@ -403,6 +406,9 @@ const miniPositionContainer = new FakeElement("div", "nowPlayingBarPositionConta
 const bigPositionContainer = new FakeElement("div", "sliderContainer videoOsdPositionSliderContainer");
 miniPositionContainer.appendChild(new FakeElement("input", "nowPlayingBarPositionSlider"));
 bigPositionContainer.appendChild(new FakeElement("input", "videoOsdPositionSlider"));
+// The big player's position row (slider plus the song times) holds the buffer times (1.3.164).
+const bigPositionRow = new FakeElement("div", "videoOsdPositionContainer videoOsdPositionContainer-vertical");
+bigPositionRow.appendChild(bigPositionContainer);
 const windowListeners = {};
 const scriptVersionMatch = /var SCRIPT_VERSION = "([^"]+)"/.exec(fs.readFileSync(scriptPath, "utf8"));
 const SCRIPT_VERSION_IN_SOURCE = scriptVersionMatch ? scriptVersionMatch[1] : "";
@@ -422,6 +428,10 @@ let serverTracks = [{
 // Buffer levels: what this player posts, and what the server hands the Dashboard.
 const bufferPosts = [];
 let bufferLevelRequests = 0;
+// 1.3.164: the web players' buffer bar setting. The older tests keep the classic
+// LIVE gauge; RADIOMETA_TEST_BUFFER_TIMES uses the 45 s bar with times.
+let playerBufferBar = process.env.RADIOMETA_TEST_BUFFER_TIMES === "1" ? "45" : "classic";
+let playerSettingsRequests = 0;
 const apiClient = {
     getSessions() { return Promise.resolve(sessions); },
     ajax(options) {
@@ -431,6 +441,10 @@ const apiClient = {
         return Promise.resolve({ Accepted: true });
     },
     getJSON(url) {
+        if (url && url.indexOf("/RadioMeta/PlayerSettings") === 0) {
+            playerSettingsRequests++;
+            return Promise.resolve({ BufferBar: playerBufferBar });
+        }
         if (url && url.indexOf("/RadioMeta/BufferLevels") === 0) {
             bufferLevelRequests++;
             return Promise.resolve({ Items: [] });
@@ -509,6 +523,9 @@ const documentStub = {
             return miniPositionContainer.children.concat(bigPositionContainer.children)
                 .filter(child => child.classList.contains("radioMetaLiveBar"));
         }
+        if (selector === ".radioMetaBufferTime-left" || selector === ".radioMetaBufferTime-right") {
+            return bigPositionRow.children.filter(child => child.classList.contains(selector.slice(1)));
+        }
         if (selector === ".nowPlayingBarPositionContainer") return [miniPositionContainer];
         if (selector === ".videoOsdPositionSliderContainer") return [bigPositionContainer];
         if (selector.indexOf("nowPlayingBar") >= 0 || selector.indexOf("nowplayingbar-textitems") >= 0) {
@@ -577,6 +594,7 @@ setTimeout(() => {
     if (testBufferGauge) { runBufferGaugeTest(); return; }
     if (testDashboardGauge) { runDashboardGaugeTest(); return; }
     if (testDashboardAllLive) { runDashboardAllLiveTest(); return; }
+    if (testBufferTimes) { runBufferTimesTest(); return; }
     // The first poll shows the song at once and starts the artist lookup. With a
     // library artist, the link is added on the next poll from the cache.
     if (libraryHasArtist) runNextPoll(checkResults);
@@ -584,7 +602,7 @@ setTimeout(() => {
 }, 40);
 
 function checkResults() {
-    const integration = windowStub.__radioMetaPlayerIntegration1363;
+    const integration = windowStub.__radioMetaPlayerIntegration1364;
     const activeTrack = integration && integration.activeTrack;
     const result = {
         activeTrack: activeTrack && { song: activeTrack.song, artist: activeTrack.artist, station: activeTrack.station },
@@ -964,7 +982,7 @@ function runBigPlayerOpenTest() {
 }
 
 function checkOutdatedScript() {
-    const integration = windowStub.__radioMetaPlayerIntegration1363;
+    const integration = windowStub.__radioMetaPlayerIntegration1364;
     setTimeout(function () {
         const failures = [];
         if (versionChecks.length !== 1) failures.push("expected one version check, got " + versionChecks.length);
@@ -981,7 +999,7 @@ function checkOutdatedScript() {
 }
 
 function runPageHideTest() {
-    const integration = windowStub.__radioMetaPlayerIntegration1363;
+    const integration = windowStub.__radioMetaPlayerIntegration1364;
     const failures = [];
     function expect(condition, message) { if (!condition) failures.push(message); }
     function hookInPlace() {
@@ -1228,4 +1246,63 @@ function runDashboardAllLiveTest() {
             console.log("PASS: every live station's Dashboard card gets one steady LIVE line, with or without song info; song cards don't; switching to a song removes it.");
         });
     });
+}
+
+function runBufferTimesTest() {
+    const failures = [];
+    const miniBar = () => miniPositionContainer.children.find(child => child.classList.contains("radioMetaLiveBar"));
+    const bigBar = () => bigPositionContainer.children.find(child => child.classList.contains("radioMetaLiveBar"));
+    const fills = bar => bar.children.filter(c => c.classList.contains("radioMetaLiveBar-line")).map(c => c.style.getPropertyValue("--radiometa-fill"));
+    const timeText = side => {
+        const row = bigPositionContainer.parentElement;
+        const element = row && row.children.find(child => child.classList.contains("radioMetaBufferTime-" + side));
+        return element ? element.textContent : null;
+    };
+    const tick = () => intervalCallbacks.slice().forEach(callback => callback());
+    const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+    (async () => {
+        events.trigger(miniPlayerOsd, "displayitemupdated", [item, Object.assign({}, item), {}]);
+        await settle();
+        if (!playerSettingsRequests) failures.push("the player should read its buffer bar setting");
+
+        // 24 s buffered on the 45 s scale: fill 24/45, "0:24" and "-0:21".
+        fakeBuffer.enabled = true; fakeBuffer.position = 100; fakeBuffer.end = 124.6;
+        tick(); await settle();
+        if (htmlRoot.getAttribute("data-radiometa-buffer-times") === null) failures.push("times mode should be on");
+        if (!miniBar().classList.contains("radioMetaLiveBar-times") || !bigBar().classList.contains("radioMetaLiveBar-times")) failures.push("both bars should drop the LIVE word");
+        if (timeText("left") !== "0:24" || timeText("right") !== "-0:21") failures.push("times should read 0:24 / -0:21, not " + timeText("left") + " / " + timeText("right"));
+        // On the 200 px test bar, 24.6/45 = 54.7% -> the fill ends at 109.3 px: first half full, second half 0%.
+        if (fills(miniBar())[0] !== "100.0%" || fills(miniBar())[1] !== "0.0%") failures.push("the fill should follow 24.6 of 45 s (fills " + fills(miniBar()).join(",") + ")");
+
+        // More than the scale: full, "0:45" and "-0:00".
+        fakeBuffer.end = 160;
+        tick(); await settle();
+        if (fills(miniBar())[1] !== "100.0%" || timeText("left") !== "0:45" || timeText("right") !== "-0:00") failures.push("at or above the scale the bar should be full with 0:45 / -0:00");
+
+        // Nothing buffered: empty, "0:00" and "-0:45".
+        fakeBuffer.end = 100;
+        tick(); await settle();
+        if (fills(miniBar())[0] !== "0.0%" || timeText("left") !== "0:00" || timeText("right") !== "-0:45") failures.push("with nothing buffered the bar should be empty with 0:00 / -0:45");
+
+        // Unknown: back to the classic full LIVE line, times off.
+        fakeBuffer.enabled = false;
+        tick(); await settle();
+        if (htmlRoot.getAttribute("data-radiometa-buffer-times") !== null || miniBar().classList.contains("radioMetaLiveBar-times") || miniBar().classList.contains("radioMetaLiveBar-gauge")) {
+            failures.push("an unknown buffer should show the classic full LIVE line");
+        }
+
+        // A song ends it all.
+        fakeBuffer.enabled = true;
+        const ordinarySong = { Id: "music-item-times-test", Name: "Ordinary Song", MediaType: "Audio", Type: "Audio", RunTimeTicks: 2000000000 };
+        events.trigger(miniPlayerOsd, "displayitemupdated", [ordinarySong, Object.assign({}, ordinarySong), {}]);
+        await settle();
+        if (htmlRoot.getAttribute("data-radiometa-buffer-times") !== null) failures.push("a song should turn the times off");
+
+        if (failures.length) {
+            console.error("FAIL: bar with times: " + failures.join("; ") + ".");
+            process.exitCode = 1;
+            return;
+        }
+        console.log("PASS: the 45 s bar with times fills with the seconds buffered (0:24 / -0:21), is full above the scale, empty at 0:00, falls back to the classic LIVE line when the buffer is unknown, and stops for a song.");
+    })();
 }

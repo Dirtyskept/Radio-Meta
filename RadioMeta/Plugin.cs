@@ -111,6 +111,15 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public const double MaxStationLevelTargetLufs = -6;
     public double StationLevelTargetLufs { get; set; } = DefaultStationLevelTargetLufs;
 
+    // Web players' buffer bar (1.3.164): "classic" (LIVE gauge) or the scale in
+    // seconds for the bar with times.
+    public const string DefaultBufferBar = "45";
+    public static readonly string[] BufferBarChoices = { "classic", "30", "45", "60", "120" };
+    public string BufferBar { get; set; } = DefaultBufferBar;
+
+    public static bool IsBufferBarChoice(string? value) =>
+        value is not null && Array.IndexOf(BufferBarChoices, value.Trim().ToLowerInvariant()) >= 0;
+
     // Also read metadata for audio .strm stations outside StationFolder, for example
     // in a library made by another plugin. Uses the same rule as automatic mode: the
     // playing .strm must be an Emby Audio item. Other folders are never listed,
@@ -168,6 +177,12 @@ public sealed class RadioMetaPlugin :
     public RadioPlayHistoryStore? HistoryStore { get; private set; }
 
     public RadioStationLevelStore? StationLevelStore { get; private set; }
+
+    public string GetBufferBar()
+    {
+        var value = Configuration.BufferBar;
+        return PluginConfiguration.IsBufferBarChoice(value) ? value.Trim().ToLowerInvariant() : PluginConfiguration.DefaultBufferBar;
+    }
 
     public double GetStationLevelTargetLufs()
     {

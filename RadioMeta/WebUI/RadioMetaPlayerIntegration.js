@@ -1,7 +1,7 @@
 /* AMD resource loaded through Emby's plugin-resource URL helper and module loader. */
 define([], function () {
 /*
- * Radio Meta 1.3.163 DLL-embedded Emby player integration.
+ * Radio Meta 1.3.164 DLL-embedded Emby player integration.
  *
  * This integration does not patch Emby's nowplayingbar.js or any other player
  * module. The plugin DLL adds one reversible inline bootstrap to the Emby
@@ -28,8 +28,8 @@ define([], function () {
 (function () {
     "use strict";
 
-    var GLOBAL_KEY = "__radioMetaPlayerIntegration1363";
-    var SCRIPT_VERSION = "1.3.163";
+    var GLOBAL_KEY = "__radioMetaPlayerIntegration1364";
+    var SCRIPT_VERSION = "1.3.164";
     if (window[GLOBAL_KEY]) return;
 
     var state = {
@@ -82,8 +82,8 @@ define([], function () {
 
     function log(message, detail) {
         try {
-            if (detail === undefined) console.info("Radio Meta 1.3.163: " + message);
-            else console.info("Radio Meta 1.3.163: " + message, detail);
+            if (detail === undefined) console.info("Radio Meta 1.3.164: " + message);
+            else console.info("Radio Meta 1.3.164: " + message, detail);
         } catch (_) { }
     }
 
@@ -91,7 +91,7 @@ define([], function () {
         var text = String(error && error.message ? error.message : error || "Unknown error");
         if (text === state.lastError) return;
         state.lastError = text;
-        console.warn("Radio Meta 1.3.163: " + message + " (" + text.slice(0, 180) + ")");
+        console.warn("Radio Meta 1.3.164: " + message + " (" + text.slice(0, 180) + ")");
     }
 
     function moduleDefault(moduleValue) {
@@ -362,6 +362,20 @@ define([], function () {
         // --radiometa-fill is set per line by the script; without it the line is full.
         ".radioMetaLiveBar-gauge .radioMetaLiveBar-line{background:linear-gradient(to right,var(--radiometa-live-color) var(--radiometa-fill,100%),transparent var(--radiometa-fill,100%)),hsla(var(--theme-text-color-hue),var(--theme-text-color-saturation),var(--theme-text-color-lightness),.3)}",
         ".radioMetaLiveBar-empty .radioMetaLiveBar-text{opacity:.5}",
+        // "Bar with times" (1.3.164), players only: no LIVE word; the two line
+        // halves join into one bar filling with the seconds buffered on a fixed
+        // scale. Big player: buffered time on the left and room left on the
+        // right, in the places of a song's times (Emby's own are taken out).
+        ".radioMetaLiveBar-times{gap:0!important}",
+        ".radioMetaLiveBar-times .radioMetaLiveBar-text{display:none}",
+        ".radioMetaLiveBar-times .radioMetaLiveBar-line:first-child{border-top-right-radius:0;border-bottom-right-radius:0}",
+        ".radioMetaLiveBar-times .radioMetaLiveBar-line:last-child{border-top-left-radius:0;border-bottom-left-radius:0}",
+        ".radioMetaBufferTime{display:none;align-items:center;font-size:92%;font-variant-numeric:tabular-nums}",
+        ".radioMetaBufferTime-left{order:2;flex-basis:35%}",
+        ".radioMetaBufferTime-right{order:4;flex-basis:35%;flex-grow:1;justify-content:flex-end}",
+        "html[data-radiometa-live][data-radiometa-buffer-times] .radioMetaBufferTime{display:flex}",
+        "html[data-radiometa-live][data-radiometa-buffer-times] .videoOsdPositionText,",
+        "html[data-radiometa-live][data-radiometa-buffer-times] .videoOsdDurationText{display:none!important}",
         // Two sizes, from EmbyAudio. Small: mini-player and Dashboard card
         // (12 px strip, 10 px text; 3 px line in the mini-player, Emby's bar
         // thickness on the Dashboard). Large: big player (30 px strip, 13 px
@@ -423,10 +437,74 @@ define([], function () {
         LIVE_BAR_CONTAINERS.forEach(function (selector) {
             var size = selector === ".videoOsdPositionSliderContainer" ? "large" : "small";
             Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function (container) {
+                if (size === "large") ensureBufferTimes(container);
                 if (!container || !container.querySelector || container.querySelector(".radioMetaLiveBar")) return;
                 container.appendChild(createLiveBar(size));
             });
         });
+    }
+
+    // The big player's buffer times (1.3.164): two items in Emby's position row,
+    // in the same places (flex order) as a song's elapsed and remaining time.
+    function ensureBufferTimes(sliderContainer) {
+        var row = sliderContainer && sliderContainer.parentElement;
+        if (!row || !row.querySelector || row.querySelector(".radioMetaBufferTime")) return;
+        ["left", "right"].forEach(function (side) {
+            var element = document.createElement("div");
+            element.className = "radioMetaBufferTime radioMetaBufferTime-" + side + " secondaryText";
+            element.setAttribute("aria-hidden", "true");
+            row.appendChild(element);
+        });
+    }
+
+    // ---- Buffer bar setting (1.3.164) -------------------------------------
+    // "classic" = the LIVE gauge (1.3.158); a number = "bar with times" on that
+    // fixed scale in seconds. Read from Radio Meta's settings (at most once a
+    // minute, while a station plays); classic until it has been read, 45 s if
+    // it can't be read.
+    var BUFFER_BAR_SCALES = { "30": 30, "45": 45, "60": 60, "120": 120 };
+    var bufferBar = { scale: 45, loadedAt: 0, loading: false };
+
+    function loadBufferBarSetting() {
+        var api = window.ApiClient;
+        if (bufferBar.loading || !api || typeof api.getJSON !== "function" || typeof api.getUrl !== "function") return;
+        if (bufferBar.loadedAt && Date.now() - bufferBar.loadedAt < 60000) return;
+        bufferBar.loading = true;
+        Promise.resolve().then(function () {
+            return api.getJSON(api.getUrl("RadioMeta/PlayerSettings"));
+        }).then(function (data) {
+            var value = String((data && (data.BufferBar || data.bufferBar)) || "").toLowerCase();
+            bufferBar.scale = value === "classic" ? null : (BUFFER_BAR_SCALES[value] || 45);
+            bufferBar.loadedAt = Date.now();
+        }).catch(function () {
+            bufferBar.loadedAt = Date.now();
+        }).then(function () { bufferBar.loading = false; });
+    }
+
+    function formatBufferTime(seconds) {
+        var total = Math.max(0, Math.floor(seconds));
+        var minutes = Math.floor(total / 60), rest = total % 60;
+        return minutes + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
+    // Times on (with the left and right text) or off (classic, or buffer unknown).
+    function setBufferTimes(on, left, right) {
+        var root = document.documentElement;
+        if (!root || !root.setAttribute) return;
+        if (on) {
+            if (root.getAttribute("data-radiometa-buffer-times") === null) root.setAttribute("data-radiometa-buffer-times", "true");
+            var leftText = formatBufferTime(left), rightText = "-" + formatBufferTime(right);
+            if (document.querySelectorAll) {
+                Array.prototype.forEach.call(document.querySelectorAll(".radioMetaBufferTime-left"), function (element) {
+                    if (element.textContent !== leftText) element.textContent = leftText;
+                });
+                Array.prototype.forEach.call(document.querySelectorAll(".radioMetaBufferTime-right"), function (element) {
+                    if (element.textContent !== rightText) element.textContent = rightText;
+                });
+            }
+        } else if (root.getAttribute("data-radiometa-buffer-times") !== null) {
+            root.removeAttribute("data-radiometa-buffer-times");
+        }
     }
 
     // Dashboard Now Playing card of a session playing a Radio Meta station.
@@ -515,6 +593,7 @@ define([], function () {
     var bufferGauge = { timer: null, itemId: null, maxSeconds: 0, lastFraction: undefined };
 
     function startBufferGauge(itemId) {
+        loadBufferBarSetting();
         var key = itemId == null ? "" : String(itemId);
         if (bufferGauge.itemId !== key) {
             bufferGauge.itemId = key;
@@ -533,7 +612,9 @@ define([], function () {
         bufferGauge.itemId = null;
         bufferGauge.maxSeconds = 0;
         bufferGauge.lastFraction = undefined;
+        bufferGauge.times = false;
         setBufferGaugeDisplay(null);
+        setBufferTimes(false);
     }
 
     // Seconds loaded ahead of the playing position, or null when unknown.
@@ -574,12 +655,27 @@ define([], function () {
 
     function updateBufferGauge() {
         if (document.visibilityState === "hidden") return;
+        loadBufferBarSetting();
         var seconds = readBufferedSeconds();
-        if (seconds == null) { showBufferFraction(null); return; }
+        // Unknown: the classic full LIVE line, so a missing number doesn't look empty.
+        if (seconds == null) { bufferGauge.times = false; setBufferTimes(false); showBufferFraction(null); return; }
         // While paused the stream keeps loading; that doesn't set the scale.
         if (!isPlaybackPaused()) {
             bufferGauge.maxSeconds = Math.max(seconds, bufferGauge.maxSeconds * BUFFER_GAUGE_MAX_DECAY);
         }
+        var fixedScale = bufferBar.loadedAt ? bufferBar.scale : null;
+        if (fixedScale) {
+            // Bar with times: fill = min(seconds, scale) / scale; left = whole
+            // seconds of that, right = minus the room left.
+            var shown = Math.min(seconds, fixedScale);
+            var left = Math.floor(shown);
+            bufferGauge.times = true;
+            setBufferTimes(true, left, fixedScale - left);
+            showBufferFraction(shown / fixedScale);
+            return;
+        }
+        bufferGauge.times = false;
+        setBufferTimes(false);
         var scale = Math.max(BUFFER_GAUGE_MIN_SCALE_SECONDS, bufferGauge.maxSeconds * 4 / 3);
         showBufferFraction(Math.min(1, seconds / scale));
     }
@@ -587,7 +683,9 @@ define([], function () {
     // Skips the page work when nothing changed visibly (0.5% steps).
     function showBufferFraction(fraction) {
         var rounded = fraction == null ? null : Math.round(fraction * 200) / 200;
-        if (rounded === bufferGauge.lastFraction && !document.querySelector(
+        var timesChanged = bufferGauge.lastTimes !== !!bufferGauge.times;
+        bufferGauge.lastTimes = !!bufferGauge.times;
+        if (rounded === bufferGauge.lastFraction && !timesChanged && !document.querySelector(
             ".nowPlayingBarPositionContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge), .videoOsdPositionSliderContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge)")) {
             return;
         }
@@ -600,6 +698,9 @@ define([], function () {
         if (!document.querySelectorAll) return;
         var selector = ".nowPlayingBarPositionContainer .radioMetaLiveBar, .videoOsdPositionSliderContainer .radioMetaLiveBar";
         Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function (bar) {
+            // Times mode only with a known buffer; otherwise the classic LIVE look.
+            // Switched before drawing: it changes the widths of the line halves.
+            bar.classList.toggle("radioMetaLiveBar-times", fraction != null && !!bufferGauge.times);
             applyGaugeToBar(bar, fraction);
         });
     }
@@ -1798,5 +1899,5 @@ define([], function () {
     }, 500);
 }());
 
-    return { version: "1.3.163" };
+    return { version: "1.3.164" };
 });

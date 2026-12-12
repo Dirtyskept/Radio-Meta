@@ -172,6 +172,8 @@ public sealed class RadioPathSettingsResponse
     public bool EnableStationsOutsideFolder { get; set; } = true;
     // Auto level radio (1.3.160): the loudness every station is levelled to.
     public double StationLevelTargetLufs { get; set; } = PluginConfiguration.DefaultStationLevelTargetLufs;
+    // Web players' buffer bar (1.3.164).
+    public string BufferBar { get; set; } = PluginConfiguration.DefaultBufferBar;
 }
 
 [Route("/RadioMeta/PathSettings", "GET")]
@@ -193,6 +195,8 @@ public sealed class SaveRadioPathSettings : IReturn<RadioPathSettingsResponse>
     public bool? EnableStationsOutsideFolder { get; set; }
     // Nullable too (1.3.160): -30 to -6 LUFS; missing keeps the saved value.
     public double? StationLevelTargetLufs { get; set; }
+    // Nullable too (1.3.164): classic, 30, 45, 60 or 120; missing keeps the saved value.
+    public string? BufferBar { get; set; }
 }
 
 public sealed class RadioCurrentTrackDto

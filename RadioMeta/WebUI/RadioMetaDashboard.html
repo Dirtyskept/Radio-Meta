@@ -131,6 +131,16 @@
                         </label>
                         <div class="fieldDescription toggleFieldDescription">Also reads metadata for audio stations playing from another folder or straight from a web address (for example WebStreams). Nothing outside the station folder is listed, scanned or changed.</div>
                     </div>
+                    <div class="selectContainer">
+                        <select is="emby-select" id="radioBufferBar" label="Buffer bar in the web players">
+                            <option value="classic">Classic (LIVE line)</option>
+                            <option value="30">30 s with times</option>
+                            <option value="45">45 s with times</option>
+                            <option value="60">60 s with times</option>
+                            <option value="120">120 s with times</option>
+                        </select>
+                        <div class="fieldDescription">How Emby's web big player and mini-player show a live station's buffer. With times: a bar filling with the seconds buffered on that scale, with the buffered time and the room left under it in the big player. Classic: the LIVE line with an adaptive gauge. Players pick up a change within a minute.</div>
+                    </div>
                     <div class="inputContainer">
                         <input is="emby-input" id="radioStationLevelTarget" type="number" min="-30" max="-6" step="0.5" label="Target loudness for Auto level radio (LUFS)" />
                         <div class="fieldDescription">The loudness every station is levelled to in apps with Auto level radio. -16 suits most listening; closer to 0 is louder. Between -30 and -6.</div>

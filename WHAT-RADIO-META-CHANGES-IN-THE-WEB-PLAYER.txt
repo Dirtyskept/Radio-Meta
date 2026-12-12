@@ -94,7 +94,12 @@ back), Radio Meta puts it back on its next check, within 2.5 seconds.
   gauge: its bright part shows the audio loaded ahead of what is heard (read
   from Emby's player about four times a second; display only, nothing is
   sent). The Dashboard card keeps the plain LIVE line (1.3.159-1.3.160 also
-  showed each device's buffer there; removed in 1.3.161).
+  showed each device's buffer there; removed in 1.3.161). Since 1.3.164 the
+  players can instead show a "bar with times" (Settings tab, Buffer bar):
+  no LIVE word, a bar filling on a fixed 30/45/60/120 s scale, and in the big
+  player two small time items Radio Meta adds to the position row in place of
+  Emby's song times (Emby's are hidden while it shows). The player reads the
+  setting from GET /RadioMeta/PlayerSettings.
   Mini-player: on its top line; its elapsed time is
   hidden. Big player: in the slider's place; the time numbers are hidden but
   keep their space. Radio Meta adds one small element to each slider area, one

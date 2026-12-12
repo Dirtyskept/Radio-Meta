@@ -1,4 +1,4 @@
-RADIO META TESTS (v1.3.163)
+RADIO META TESTS (v1.3.164)
 ===========================
 
 None of these tests use the network, a real Emby server or audio. They are
@@ -52,12 +52,14 @@ Run from the package folder:
         RADIOMETA_TEST_DASHBOARD_GAUGE    nothing reported; card line stays plain
         RADIOMETA_TEST_DASHBOARD_ALL_LIVE every live station's card gets the line,
                                           also without song info
+        RADIOMETA_TEST_BUFFER_TIMES       45 s bar with times: fill, 0:24 / -0:21,
+                                          full, empty, unknown, song
         RADIOMETA_TEST_PAGEHIDE           pagehide with the page kept open: hooks
                                           stay, or are put back, and the next
                                           song still reaches the players
 
 All of them in PowerShell, from the package folder:
 
-  node .\Tests\RadioMeta.Bootstrap.SmokeTest.js; node .\Tests\RadioMeta.Diagnostics.SmokeTest.js; node .\Tests\RadioMeta.PlayerIntegration.SmokeTest.js; foreach ($m in 'LIBRARY_ARTIST','SLOW_ARTIST_LOOKUP','SERVER_FALLBACK','BIG_PLAYER_SWITCH','BIG_PLAYER_OPEN','BIG_PLAYER_CLOSED','OUTDATED_SCRIPT','PAGEHIDE','LIVE_BAR','DASHBOARD_LIVE','BUFFER_GAUGE','DASHBOARD_GAUGE','DASHBOARD_ALL_LIVE') { Set-Item -Path "env:RADIOMETA_TEST_$m" -Value '1'; node .\Tests\RadioMeta.PlayerIntegration.SmokeTest.js; Remove-Item -Path "env:RADIOMETA_TEST_$m" }
+  node .\Tests\RadioMeta.Bootstrap.SmokeTest.js; node .\Tests\RadioMeta.Diagnostics.SmokeTest.js; node .\Tests\RadioMeta.PlayerIntegration.SmokeTest.js; foreach ($m in 'LIBRARY_ARTIST','SLOW_ARTIST_LOOKUP','SERVER_FALLBACK','BIG_PLAYER_SWITCH','BIG_PLAYER_OPEN','BIG_PLAYER_CLOSED','OUTDATED_SCRIPT','PAGEHIDE','LIVE_BAR','DASHBOARD_LIVE','BUFFER_GAUGE','DASHBOARD_GAUGE','DASHBOARD_ALL_LIVE','BUFFER_TIMES') { Set-Item -Path "env:RADIOMETA_TEST_$m" -Value '1'; node .\Tests\RadioMeta.PlayerIntegration.SmokeTest.js; Remove-Item -Path "env:RADIOMETA_TEST_$m" }
 
 Every line should start with PASS.

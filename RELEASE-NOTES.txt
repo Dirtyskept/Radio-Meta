@@ -1,4 +1,15 @@
-Radio Meta v1.3.163 Mainline Source
+Radio Meta v1.3.164 Mainline Source
+
+Buffer bar with times in the web players. Emby's web big player and
+mini-player can show a live station's buffer as a bar with times, as in
+Embience: a thin bar filling with the seconds buffered on a fixed scale, and
+in the big player the buffered time on the left ("0:24") and the room left on
+the right ("-0:21"). Settings tab, "Buffer bar in the web players": Classic
+(the LIVE line with its adaptive gauge), or 30, 45 (default), 60 or 120 s with
+times. When the browser reports no buffer, the classic LIVE line shows. The
+Dashboard's Now Playing card stays the plain LIVE line. Apps that report their
+buffer (POST /RadioMeta/MyBufferLevel) get a normal reply again; the report is
+discarded. Everything in v1.3.163 is retained:
 
 Auto level shown on each station. In the settings page's Stations list, a
 station whose loudness has been learned shows "Auto level" with its gain (for
