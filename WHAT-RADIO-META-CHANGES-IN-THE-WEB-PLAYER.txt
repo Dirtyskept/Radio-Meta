@@ -83,7 +83,9 @@ back), Radio Meta puts it back on its next check, within 2.5 seconds.
   the LIVE line (below) where Emby draws a song's progress bar: the
   mini-player's text size, as thick as Emby's bar and in its accent colour.
   Radio Meta adds one element to that card and removes it when the device
-  stops the station.
+  stops the station. Since 1.3.162 every card playing live audio gets the
+  LIVE line, also without song info (the card's session is read from Emby's
+  own session list).
 - Mini-player: its text only through the item fields and signals above.
 - LIVE line (since 1.3.154): while a live station plays (audio with no running
   time), a thin line with "LIVE" in the middle replaces the progress slider,

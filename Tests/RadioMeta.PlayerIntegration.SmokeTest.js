@@ -1,5 +1,5 @@
 /*
- * Optional Node.js smoke test for the Radio Meta 1.3.161 embedded player bridge.
+ * Optional Node.js smoke test for the Radio Meta 1.3.162 embedded player bridge.
  * Simulates the Emby module/event contracts and the native display slots used
  * by Emby 4.10.x. It does not replace a live Emby/browser test.
  *
@@ -136,7 +136,9 @@ class FakeElement {
                     (selector === ".radioMetaLiveBar" && child.classList.contains("radioMetaLiveBar")) ||
                     (selector === ".radioMetaLiveBar-line" && child.classList.contains("radioMetaLiveBar-line")) ||
                     (selector === ".radioMetaLiveCardFooter" && child.classList.contains("radioMetaLiveCardFooter")) ||
-                    (selector === ".cardProgressBarContainer" && child.classList.contains("cardProgressBarContainer"))) {
+                    (selector === ".cardProgressBarContainer" && child.classList.contains("cardProgressBarContainer")) ||
+                    (selector === ".cardBox" && child.classList.contains("cardBox")) ||
+                    (selector === ".card[data-index]" && child.classList.contains("card") && child.getAttribute("data-index") !== null)) {
                     results.push(child);
                 }
                 visit(child);
@@ -340,6 +342,24 @@ dashboardCardFooter.appendChild(dashboardRuntime);
 const dashboardCardBox = new FakeElement("div", "cardBox cardBox-sideFooter");
 dashboardCardBox.appendChild(dashboardCardFooter);
 dashboardRoot.appendChild(dashboardCardBox);
+// 1.3.162: two more Dashboard cards Radio Meta has no song info for. Emby's list
+// numbers its cards (data-index) into its own items, which are the sessions.
+function makeDashboardCard(index) {
+    const card = new FakeElement("div", "card activeSession");
+    card.setAttribute("data-index", String(index));
+    const box = new FakeElement("div", "cardBox cardBox-sideFooter");
+    card.appendChild(box);
+    dashboardRoot.appendChild(card);
+    return box;
+}
+const noMetadataStationBox = makeDashboardCard(1);
+const songCardBox = makeDashboardCard(2);
+const dashboardListItems = [
+    null,
+    { Id: "session-no-metadata", NowPlayingItem: { Id: "station-without-song-info", Name: "Quiet FM", MediaType: "Audio", Type: "Audio" } },
+    { Id: "session-song", NowPlayingItem: { Id: "song-item", Name: "A Song", MediaType: "Audio", Type: "Audio", RunTimeTicks: 2000000000 } }
+];
+dashboardRoot.getItems = () => dashboardListItems;
 
 // RADIOMETA_TEST_LIBRARY_ARTIST=1 simulates an Emby library that contains the
 // playing artist; otherwise the library has no matching artist.
@@ -373,6 +393,9 @@ const testBufferGauge = process.env.RADIOMETA_TEST_BUFFER_GAUGE === "1";
 // RADIOMETA_TEST_DASHBOARD_GAUGE=1: since 1.3.161 the buffer gauge stays in the
 // players: nothing is reported and the Dashboard card keeps its plain LIVE line.
 const testDashboardGauge = process.env.RADIOMETA_TEST_DASHBOARD_GAUGE === "1";
+// RADIOMETA_TEST_DASHBOARD_ALL_LIVE=1: every live station's card gets the LIVE
+// line, also without song info; a song's card doesn't (1.3.162).
+const testDashboardAllLive = process.env.RADIOMETA_TEST_DASHBOARD_ALL_LIVE === "1";
 let dashboardHidden = false;
 const htmlRoot = new FakeElement("html");
 const headElement = new FakeElement("head");
@@ -553,6 +576,7 @@ setTimeout(() => {
     if (testDashboardLive) { runDashboardLiveTest(); return; }
     if (testBufferGauge) { runBufferGaugeTest(); return; }
     if (testDashboardGauge) { runDashboardGaugeTest(); return; }
+    if (testDashboardAllLive) { runDashboardAllLiveTest(); return; }
     // The first poll shows the song at once and starts the artist lookup. With a
     // library artist, the link is added on the next poll from the cache.
     if (libraryHasArtist) runNextPoll(checkResults);
@@ -560,7 +584,7 @@ setTimeout(() => {
 }, 40);
 
 function checkResults() {
-    const integration = windowStub.__radioMetaPlayerIntegration1361;
+    const integration = windowStub.__radioMetaPlayerIntegration1362;
     const activeTrack = integration && integration.activeTrack;
     const result = {
         activeTrack: activeTrack && { song: activeTrack.song, artist: activeTrack.artist, station: activeTrack.station },
@@ -940,7 +964,7 @@ function runBigPlayerOpenTest() {
 }
 
 function checkOutdatedScript() {
-    const integration = windowStub.__radioMetaPlayerIntegration1361;
+    const integration = windowStub.__radioMetaPlayerIntegration1362;
     setTimeout(function () {
         const failures = [];
         if (versionChecks.length !== 1) failures.push("expected one version check, got " + versionChecks.length);
@@ -957,7 +981,7 @@ function checkOutdatedScript() {
 }
 
 function runPageHideTest() {
-    const integration = windowStub.__radioMetaPlayerIntegration1361;
+    const integration = windowStub.__radioMetaPlayerIntegration1362;
     const failures = [];
     function expect(condition, message) { if (!condition) failures.push(message); }
     function hookInPlace() {
@@ -1182,4 +1206,26 @@ function runDashboardGaugeTest() {
         }
         console.log("PASS: the player keeps its buffer gauge to itself (no reports), the Dashboard asks for no levels, and the card keeps its plain LIVE line.");
     })();
+}
+
+function runDashboardAllLiveTest() {
+    const failures = [];
+    const footers = box => box.children.filter(child => child.classList.contains("radioMetaLiveCardFooter"));
+    if (footers(noMetadataStationBox).length !== 1) failures.push("a live station without song info should get one LIVE line (found " + footers(noMetadataStationBox).length + ")");
+    if (footers(songCardBox).length !== 0) failures.push("a song's card must not get the LIVE line");
+    if (footers(dashboardCardBox).length !== 1) failures.push("the station with song info should keep its one LIVE line (found " + footers(dashboardCardBox).length + ")");
+    runNextPoll(() => {
+        if (footers(noMetadataStationBox).length !== 1) failures.push("a second refresh must not add a second line");
+        // The station's device switches to a song: its line goes.
+        dashboardListItems[1] = { Id: "session-no-metadata", NowPlayingItem: { Id: "song-2", Name: "Another Song", MediaType: "Audio", Type: "Audio", RunTimeTicks: 1000000000 } };
+        runNextPoll(() => {
+            if (footers(noMetadataStationBox).length !== 0) failures.push("switching to a song should remove the LIVE line");
+            if (failures.length) {
+                console.error("FAIL: Dashboard LIVE line on every live station: " + failures.join("; ") + ".");
+                process.exitCode = 1;
+                return;
+            }
+            console.log("PASS: every live station's Dashboard card gets one steady LIVE line, with or without song info; song cards don't; switching to a song removes it.");
+        });
+    });
 }

@@ -1,7 +1,7 @@
 /* AMD resource loaded through Emby's plugin-resource URL helper and module loader. */
 define([], function () {
 /*
- * Radio Meta 1.3.161 DLL-embedded Emby player integration.
+ * Radio Meta 1.3.162 DLL-embedded Emby player integration.
  *
  * This integration does not patch Emby's nowplayingbar.js or any other player
  * module. The plugin DLL adds one reversible inline bootstrap to the Emby
@@ -28,8 +28,8 @@ define([], function () {
 (function () {
     "use strict";
 
-    var GLOBAL_KEY = "__radioMetaPlayerIntegration1361";
-    var SCRIPT_VERSION = "1.3.161";
+    var GLOBAL_KEY = "__radioMetaPlayerIntegration1362";
+    var SCRIPT_VERSION = "1.3.162";
     if (window[GLOBAL_KEY]) return;
 
     var state = {
@@ -82,8 +82,8 @@ define([], function () {
 
     function log(message, detail) {
         try {
-            if (detail === undefined) console.info("Radio Meta 1.3.161: " + message);
-            else console.info("Radio Meta 1.3.161: " + message, detail);
+            if (detail === undefined) console.info("Radio Meta 1.3.162: " + message);
+            else console.info("Radio Meta 1.3.162: " + message, detail);
         } catch (_) { }
     }
 
@@ -91,7 +91,7 @@ define([], function () {
         var text = String(error && error.message ? error.message : error || "Unknown error");
         if (text === state.lastError) return;
         state.lastError = text;
-        console.warn("Radio Meta 1.3.161: " + message + " (" + text.slice(0, 180) + ")");
+        console.warn("Radio Meta 1.3.162: " + message + " (" + text.slice(0, 180) + ")");
     }
 
     function moduleDefault(moduleValue) {
@@ -439,6 +439,10 @@ define([], function () {
 
     function addDashboardLiveBar(titleElement, original) {
         var cardBox = titleElement && titleElement.closest ? titleElement.closest(".cardBox") : null;
+        addDashboardLiveBarToBox(cardBox, original);
+    }
+
+    function addDashboardLiveBarToBox(cardBox, original) {
         if (!cardBox || !cardBox.querySelector || !document.createElement) return;
         // Emby's Dashboard updates cards in place, so a saved footer may have
         // been reused for one of Emby's own elements: forget it then.
@@ -1536,8 +1540,38 @@ define([], function () {
                 restoreDashboardElement(element);
             }
         });
+        try { applyDashboardLiveLines(dashboard); }
+        catch (error) { warn("could not add the LIVE line to the Dashboard cards", error); }
         state.dashboardMatchedCards = matchedCards;
         return matchedCards;
+    }
+
+    // ---- LIVE line on every live station's card (1.3.162) ------------------
+    // Cards with song info get the LIVE line while Radio Meta writes the song
+    // (renderDashboardElement). A live station without song info is never
+    // written, so this pass also gives the steady LIVE line to every card whose
+    // session plays live audio (audio with no running time, the players' rule),
+    // and takes it off when the card plays something else. Emby's session list
+    // numbers its cards (data-index) into its own items, which are the sessions.
+    function applyDashboardLiveLines(dashboard) {
+        var items = dashboard && typeof dashboard.getItems === "function" ? dashboard.getItems() : null;
+        if (!Array.isArray(items) || !dashboard.querySelectorAll) return;
+        Array.prototype.forEach.call(dashboard.querySelectorAll(".card[data-index]"), function (card) {
+            var index = parseInt(card.getAttribute("data-index"), 10);
+            var session = index >= 0 ? items[index] : null;
+            if (!session) return;
+            var cardBox = card.classList && card.classList.contains("cardBox") ? card
+                : card.querySelector ? card.querySelector(".cardBox") : null;
+            if (!cardBox) return;
+            if (isLiveAudioStation(session.NowPlayingItem)) {
+                addDashboardLiveBarToBox(cardBox, {});
+            } else if (!cardBox.querySelector('[data-radiometa-player-integration="1"]')) {
+                // A card Radio Meta writes song info on owns its line through that
+                // path (one rule per card, so the two can't undo each other).
+                var footer = cardBox.querySelector(".radioMetaLiveCardFooter");
+                if (footer && footer.parentNode) footer.parentNode.removeChild(footer);
+            }
+        });
     }
 
     function updateDashboard(sessions, currentTracks) {
@@ -1560,6 +1594,11 @@ define([], function () {
             if (state.lastDashboardRoute) {
                 var marked = document.querySelectorAll('[data-radiometa-player-integration="1"]');
                 Array.prototype.forEach.call(marked, restoreDashboardElement);
+                // Lines added for cards without song info go too, so a hidden
+                // Dashboard page doesn't show stale ones when it comes back.
+                Array.prototype.forEach.call(document.querySelectorAll(".nowPlayingSessions .radioMetaLiveCardFooter"), function (footer) {
+                    if (footer.parentNode) footer.parentNode.removeChild(footer);
+                });
             }
             if (state.dashboardObserver) {
                 state.dashboardObserver.disconnect();
@@ -1759,5 +1798,5 @@ define([], function () {
     }, 500);
 }());
 
-    return { version: "1.3.161" };
+    return { version: "1.3.162" };
 });

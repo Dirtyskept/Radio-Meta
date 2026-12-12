@@ -1,4 +1,10 @@
-Radio Meta v1.3.161 Mainline Source
+Radio Meta v1.3.162 Mainline Source
+
+LIVE line on every live station's Dashboard card. Until now the Dashboard's
+Now Playing card only got the steady LIVE line when Radio Meta had song info
+for the station. Now every card playing live audio (audio with no running
+time) gets it, with or without song info; cards playing a song or video don't.
+Everything in v1.3.161 is retained:
 
 Buffer gauge only in the players. The Dashboard's Now Playing card goes back
 to the plain LIVE line for every device; players no longer report their
