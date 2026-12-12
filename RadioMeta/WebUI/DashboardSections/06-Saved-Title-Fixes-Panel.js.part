@@ -327,6 +327,8 @@
                     var error = getValue(data, 'Error', 'error');
                     if (error) throw new Error(error);
                     renderStationLevels(data);
+                    // The Stations list shows each station's Auto level too.
+                    if (stationFolderPanelVisible) scanStationFolder();
                 }).catch(function (error) {
                     status.textContent = 'Unable to reset the station level: ' + (error && error.message ? error.message : String(error));
                     console.error('Radio Meta station level reset:', error);

@@ -77,7 +77,32 @@ public sealed partial class RadioStationManagerService
                 {
                     var embyItem = _libraryManager.FindByPath(fullPath, false);
                     if (embyItem is not null)
+                    {
                         station.EmbyItemId = embyItem.Id.ToString("N");
+                        // Levels are kept by the numeric item id the apps use. Its own
+                        // try, so a problem here never unlinks the station's logo.
+                        try
+                        {
+                            var levelPlugin = RadioMetaPlugin.Instance;
+                            var level = levelPlugin?.StationLevelStore?.Get(embyItem.InternalId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            if (level is not null && levelPlugin is not null)
+                            {
+                                station.AutoLevelReady = level.Ready;
+                                station.AutoLevelMeasuring = !level.Ready;
+                                if (level.Ready)
+                                {
+                                    station.AutoLevelGainDb = Math.Round(
+                                        RadioStationLevelsApiService.LimitGain(levelPlugin.GetStationLevelTargetLufs() - level.Lufs), 2);
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            station.AutoLevelReady = false;
+                            station.AutoLevelMeasuring = false;
+                            station.AutoLevelGainDb = null;
+                        }
+                    }
                 }
                 catch
                 {

@@ -1,4 +1,10 @@
-Radio Meta v1.3.162 Mainline Source
+Radio Meta v1.3.163 Mainline Source
+
+Auto level shown on each station. In the settings page's Stations list, a
+station whose loudness has been learned shows "Auto level" with its gain (for
+example "Auto level -4.6 dB"); one still being measured shows "Auto level:
+measuring..."; unmeasured stations show nothing extra. Everything in v1.3.162
+is retained:
 
 LIVE line on every live station's Dashboard card. Until now the Dashboard's
 Now Playing card only got the steady LIVE line when Radio Meta had song info

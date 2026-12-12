@@ -32,6 +32,11 @@ public sealed class RadioDiscoveredStationDto
     public string ArtworkStatus { get; set; } = string.Empty;
     public string StreamStatus { get; set; } = string.Empty;
     public bool UseProxy { get; set; }
+    // Auto level radio (1.3.163): whether this station's loudness is learned.
+    // Measuring: some listening is in, but not yet the 2 minutes it needs.
+    public bool AutoLevelReady { get; set; }
+    public bool AutoLevelMeasuring { get; set; }
+    public double? AutoLevelGainDb { get; set; }
 }
 
 [Route("/RadioMeta/Stations/Scan", "POST")]

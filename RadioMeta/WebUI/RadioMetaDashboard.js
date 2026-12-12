@@ -1,8 +1,8 @@
 define([], function () {
     'use strict';
 
-    window.__radioMetaDashboardControllerInfo_v1362 = {
-        version: '1.3.162',
+    window.__radioMetaDashboardControllerInfo_v1363 = {
+        version: '1.3.163',
         initialized: true,
         sourceMode: 'bundled-source-sections',
         sections: [
@@ -612,6 +612,13 @@ define([], function () {
                     var meta = document.createElement('div');
                     meta.className = 'listItemBodyText listItemBodyText-secondary secondaryText radio-station-scan-meta';
                     meta.textContent = 'Stream: ' + streamStatus + ' · Artwork: ' + artworkStatus;
+                    // Auto level radio (1.3.163): learned loudness, or still measuring.
+                    if (getValue(station, 'AutoLevelReady', 'autoLevelReady')) {
+                        var autoLevelGain = getValue(station, 'AutoLevelGainDb', 'autoLevelGainDb');
+                        meta.textContent += ' · Auto level ' + (autoLevelGain == null ? 'set' : formatSignedDb(autoLevelGain));
+                    } else if (getValue(station, 'AutoLevelMeasuring', 'autoLevelMeasuring')) {
+                        meta.textContent += ' · Auto level: measuring…';
+                    }
                     content.appendChild(meta);
 
                     var streamUrl = getValue(station, 'StreamUrl', 'streamUrl') || '';
@@ -2165,6 +2172,8 @@ define([], function () {
                     var error = getValue(data, 'Error', 'error');
                     if (error) throw new Error(error);
                     renderStationLevels(data);
+                    // The Stations list shows each station's Auto level too.
+                    if (stationFolderPanelVisible) scanStationFolder();
                 }).catch(function (error) {
                     status.textContent = 'Unable to reset the station level: ' + (error && error.message ? error.message : String(error));
                     console.error('Radio Meta station level reset:', error);
@@ -3282,7 +3291,7 @@ define([], function () {
 
             var checks = [];
             var startedAt = new Date();
-            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1362;
+            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1363;
             diagnosticAddCheck(checks,
                 dashboardControllerInfo && dashboardControllerInfo.initialized === true ? 'PASS' : 'WARN',
                 'Dashboard controller bundle',
@@ -3390,7 +3399,7 @@ define([], function () {
 
                 var localPlayerItemId = '';
                 try {
-                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1362;
+                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1363;
                     var bridgePlayer = bridgeForSessionMatch && bridgeForSessionMatch.modules &&
                         bridgeForSessionMatch.modules.currentPlayer && bridgeForSessionMatch.modules.currentPlayer.get();
                     var bridgeItem = bridgePlayer && bridgeForSessionMatch.modules.playbackManager &&
@@ -3602,7 +3611,7 @@ define([], function () {
                     var bridgeLookupWindow = window;
                     for (var bridgeLookupDepth = 0; bridgeLookupDepth < 5; bridgeLookupDepth++) {
                         try {
-                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1362 || null;
+                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1363 || null;
                             if (browserPlayerBridge || !bridgeLookupWindow.parent || bridgeLookupWindow.parent === bridgeLookupWindow) break;
                             bridgeLookupWindow = bridgeLookupWindow.parent;
                         } catch (_) {
