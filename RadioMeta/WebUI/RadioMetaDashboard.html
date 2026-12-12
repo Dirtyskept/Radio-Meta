@@ -229,18 +229,9 @@
                         <option value="Carplay">CarPlay</option>
                     </select>
                 </div>
-                <div class="selectContainer">
-                    <select is="emby-select" id="radioStationModeDelay" label="Delay for song changes">
-                        <option value="0">Off</option>
-                        <option value="1">1 second</option>
-                        <option value="2">2 seconds</option>
-                        <option value="3">3 seconds</option>
-                        <option value="5">5 seconds</option>
-                        <option value="10">10 seconds</option>
-                        <option value="15">15 seconds</option>
-                        <option value="30">30 seconds</option>
-                    </select>
-                    <div class="fieldDescription">Station delay: shows the first song at once, then waits this long before showing a change. CarPlay keeps its device-specific behaviour on a station change.</div>
+                <div class="inputContainer">
+                    <input is="emby-input" id="radioStationModeDelay" type="number" min="0" max="60" step="1" inputmode="numeric" label="Delay for song changes (seconds)" />
+                    <div class="fieldDescription">0 = off, up to 60 seconds. Station delay: shows the first song at once, then waits this long before showing a change. CarPlay keeps its device-specific behaviour on a station change.</div>
                 </div>
                 <p class="fieldDescription radioMetaDialogStatus" data-mirror="radioStationModeStatus" role="status"></p>
                 <div class="radioMetaDialogButtons">

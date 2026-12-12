@@ -1,8 +1,8 @@
 define([], function () {
     'use strict';
 
-    window.__radioMetaDashboardControllerInfo_v1364 = {
-        version: '1.3.164',
+    window.__radioMetaDashboardControllerInfo_v1365 = {
+        version: '1.3.165',
         initialized: true,
         sourceMode: 'bundled-source-sections',
         sections: [
@@ -1389,7 +1389,7 @@ define([], function () {
 
         function getStationModeDelaySeconds(rule) {
             var value = Number(getValue(rule, 'MetadataDelaySeconds', 'metadataDelaySeconds'));
-            return Number.isFinite(value) ? Math.max(0, Math.min(30, Math.floor(value))) : 0;
+            return Number.isFinite(value) ? Math.max(0, Math.min(60, Math.floor(value))) : 0;
         }
 
         function getStationModeTargetDevice(rule) {
@@ -1599,7 +1599,18 @@ define([], function () {
 
             var station = input.value.trim();
             var mode = modeSelect.value === 'StationOnly' ? 'StationOnly' : (modeSelect.value === 'StationDelay' ? 'StationDelay' : (modeSelect.value === 'Carplay' ? 'Carplay' : 'Automatic'));
-            var delaySeconds = Math.max(0, Math.min(30, Number(delaySelect.value) || 0));
+            // Number field (1.3.165): whole seconds 0-60; blank counts as off.
+            // A number field reads as empty when the browser can't parse what was
+            // typed ("5s", "-"), so that is refused too instead of saved as off.
+            var delayText = String(delaySelect.value || '').trim();
+            var delayUnreadable = !!(delaySelect.validity && delaySelect.validity.badInput);
+            var delaySeconds = delayText.length ? Number(delayText) : 0;
+            if (delayUnreadable || (delayText.length && !/^\d+$/.test(delayText)) ||
+                !Number.isFinite(delaySeconds) || delaySeconds < 0 || delaySeconds > 60) {
+                status.textContent = 'Delay for song changes must be a whole number of seconds from 0 to 60.';
+                delaySelect.focus();
+                return;
+            }
             var existingTargetDevice = stationModeRules.find(function (rule) {
                 return getModeStation(rule).toLowerCase() === station.toLowerCase();
             });
@@ -3298,7 +3309,7 @@ define([], function () {
 
             var checks = [];
             var startedAt = new Date();
-            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1364;
+            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1365;
             diagnosticAddCheck(checks,
                 dashboardControllerInfo && dashboardControllerInfo.initialized === true ? 'PASS' : 'WARN',
                 'Dashboard controller bundle',
@@ -3406,7 +3417,7 @@ define([], function () {
 
                 var localPlayerItemId = '';
                 try {
-                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1364;
+                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1365;
                     var bridgePlayer = bridgeForSessionMatch && bridgeForSessionMatch.modules &&
                         bridgeForSessionMatch.modules.currentPlayer && bridgeForSessionMatch.modules.currentPlayer.get();
                     var bridgeItem = bridgePlayer && bridgeForSessionMatch.modules.playbackManager &&
@@ -3618,7 +3629,7 @@ define([], function () {
                     var bridgeLookupWindow = window;
                     for (var bridgeLookupDepth = 0; bridgeLookupDepth < 5; bridgeLookupDepth++) {
                         try {
-                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1364 || null;
+                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1365 || null;
                             if (browserPlayerBridge || !bridgeLookupWindow.parent || bridgeLookupWindow.parent === bridgeLookupWindow) break;
                             bridgeLookupWindow = bridgeLookupWindow.parent;
                         } catch (_) {

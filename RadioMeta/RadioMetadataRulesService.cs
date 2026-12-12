@@ -351,7 +351,7 @@ public sealed class RadioMetadataRulesService : IService
             {
                 StationName = stationName,
                 Mode = mode,
-                MetadataDelaySeconds = Math.Clamp(incoming.MetadataDelaySeconds, 0, 30),
+                MetadataDelaySeconds = Math.Clamp(incoming.MetadataDelaySeconds, 0, 60),
                 MetadataDelayDeviceName = delayDeviceName
             };
 
@@ -381,7 +381,7 @@ public sealed class RadioMetadataRulesService : IService
                 : string.Equals(rule.Mode, "Carplay", StringComparison.OrdinalIgnoreCase)
                     ? "Carplay"
                     : "Automatic",
-        MetadataDelaySeconds = Math.Clamp(rule.MetadataDelaySeconds, 0, 30),
+        MetadataDelaySeconds = Math.Clamp(rule.MetadataDelaySeconds, 0, 60),
         MetadataDelayDeviceName = (rule.MetadataDelayDeviceName ?? string.Empty).Trim()
     };
 

@@ -324,7 +324,7 @@ internal sealed class RadioMetadataPolicyService
     public int GetStationMetadataDelaySeconds(string? stationName, string? deviceName = null)
     {
         var rule = FindApplicableStationMetadataRule(stationName, deviceName);
-        return rule is null ? 0 : Math.Clamp(rule.MetadataDelaySeconds, 0, 30);
+        return rule is null ? 0 : Math.Clamp(rule.MetadataDelaySeconds, 0, 60);
     }
 
     private static readonly Regex TrailingBracketCode4Regex = new(

@@ -1,4 +1,10 @@
-Radio Meta v1.3.164 Mainline Source
+Radio Meta v1.3.165 Mainline Source
+
+Per-second song-change delay. In "Station and device settings" the delay for
+song changes is now an Emby number field: any whole number of seconds from 0
+(off) to 60, set with the arrows or by typing, instead of a short list of
+fixed steps up to 30. Existing rules keep their delay. Everything in v1.3.164
+is retained:
 
 Buffer bar with times in the web players. Emby's web big player and
 mini-player can show a live station's buffer as a bar with times, as in
