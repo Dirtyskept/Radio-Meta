@@ -1,7 +1,7 @@
 /* AMD resource loaded through Emby's plugin-resource URL helper and module loader. */
 define([], function () {
 /*
- * Radio Meta 1.3.160 DLL-embedded Emby player integration.
+ * Radio Meta 1.3.161 DLL-embedded Emby player integration.
  *
  * This integration does not patch Emby's nowplayingbar.js or any other player
  * module. The plugin DLL adds one reversible inline bootstrap to the Emby
@@ -28,8 +28,8 @@ define([], function () {
 (function () {
     "use strict";
 
-    var GLOBAL_KEY = "__radioMetaPlayerIntegration1360";
-    var SCRIPT_VERSION = "1.3.160";
+    var GLOBAL_KEY = "__radioMetaPlayerIntegration1361";
+    var SCRIPT_VERSION = "1.3.161";
     if (window[GLOBAL_KEY]) return;
 
     var state = {
@@ -82,8 +82,8 @@ define([], function () {
 
     function log(message, detail) {
         try {
-            if (detail === undefined) console.info("Radio Meta 1.3.160: " + message);
-            else console.info("Radio Meta 1.3.160: " + message, detail);
+            if (detail === undefined) console.info("Radio Meta 1.3.161: " + message);
+            else console.info("Radio Meta 1.3.161: " + message, detail);
         } catch (_) { }
     }
 
@@ -91,7 +91,7 @@ define([], function () {
         var text = String(error && error.message ? error.message : error || "Unknown error");
         if (text === state.lastError) return;
         state.lastError = text;
-        console.warn("Radio Meta 1.3.160: " + message + " (" + text.slice(0, 180) + ")");
+        console.warn("Radio Meta 1.3.161: " + message + " (" + text.slice(0, 180) + ")");
     }
 
     function moduleDefault(moduleValue) {
@@ -437,25 +437,9 @@ define([], function () {
             element.classList.contains("radioMetaLiveCardFooter");
     }
 
-    // The session a Dashboard card belongs to. Emby's session list numbers its
-    // cards (data-index) into the list's own items, which are the sessions, so
-    // two devices playing the same station still get their own session.
-    function dashboardCardSessionId(cardBox, fallback) {
-        try {
-            var card = cardBox.closest ? cardBox.closest("[data-index]") : null;
-            var list = getDashboardNowPlayingContainer();
-            var items = list && typeof list.getItems === "function" ? list.getItems() : null;
-            var index = card ? parseInt(card.getAttribute("data-index"), 10) : NaN;
-            var session = Array.isArray(items) && index >= 0 ? items[index] : null;
-            if (session && session.Id) return String(session.Id);
-        } catch (error) { }
-        return fallback || "";
-    }
-
-    function addDashboardLiveBar(titleElement, original, sessionId) {
+    function addDashboardLiveBar(titleElement, original) {
         var cardBox = titleElement && titleElement.closest ? titleElement.closest(".cardBox") : null;
         if (!cardBox || !cardBox.querySelector || !document.createElement) return;
-        sessionId = dashboardCardSessionId(cardBox, sessionId);
         // Emby's Dashboard updates cards in place, so a saved footer may have
         // been reused for one of Emby's own elements: forget it then.
         if (original.createdLiveFooter && !isOwnLiveFooter(original.createdLiveFooter)) original.createdLiveFooter = null;
@@ -466,24 +450,14 @@ define([], function () {
             original.createdLiveFooter = null;
             return;
         }
-        if (existing) {
-            original.createdLiveFooter = existing;
-            if (existing.getAttribute("data-radiometa-session") !== (sessionId || "")) {
-                existing.setAttribute("data-radiometa-session", sessionId || "");
-                applyDashboardFooterLevel(existing);
-            }
-            return;
-        }
+        if (existing) { original.createdLiveFooter = existing; return; }
         ensureLiveBarStyle();
         var footer = document.createElement("div");
         footer.className = "innerCardFooter radioMetaLiveCardFooter";
         footer.setAttribute("aria-hidden", "true");
-        footer.setAttribute("data-radiometa-session", sessionId || "");
         footer.appendChild(createLiveBar("small"));
         cardBox.appendChild(footer);
         original.createdLiveFooter = footer;
-        // A card Emby has just redrawn gets the last known level straight away.
-        applyDashboardFooterLevel(footer);
     }
 
     // Emby only sends displayitemupdated after fetching the new item, so on a
@@ -527,8 +501,8 @@ define([], function () {
     // than the most buffer seen in this play, so a normal buffer sits around
     // 3/4, jumps forward when the stream delivers, and shrinks when it stalls.
     // Empty leaves only the track and a dimmer LIVE. If the player reports no
-    // buffer, the line stays full as before. (Since 1.3.159 the level is also
-    // reported for the Dashboard card; see "Buffer level for the Dashboard".)
+    // buffer, the line stays full as before. Display only; nothing is sent
+    // (1.3.159 also reported it for the Dashboard card; removed in 1.3.161).
     var BUFFER_GAUGE_INTERVAL_MS = 250;
     var BUFFER_GAUGE_MIN_SCALE_SECONDS = 2;
     // The largest buffer slowly fades (to about 60% a minute) so one burst, such
@@ -556,7 +530,6 @@ define([], function () {
         bufferGauge.maxSeconds = 0;
         bufferGauge.lastFraction = undefined;
         setBufferGaugeDisplay(null);
-        clearBufferReport();
     }
 
     // Seconds loaded ahead of the playing position, or null when unknown.
@@ -596,8 +569,7 @@ define([], function () {
     }
 
     function updateBufferGauge() {
-        // In a hidden tab nothing is drawn, but the level is still worked out
-        // and reported, so the Dashboard keeps showing a background listener.
+        if (document.visibilityState === "hidden") return;
         var seconds = readBufferedSeconds();
         if (seconds == null) { showBufferFraction(null); return; }
         // While paused the stream keeps loading; that doesn't set the scale.
@@ -611,12 +583,10 @@ define([], function () {
     // Skips the page work when nothing changed visibly (0.5% steps).
     function showBufferFraction(fraction) {
         var rounded = fraction == null ? null : Math.round(fraction * 200) / 200;
-        reportBufferLevel(rounded);
         if (rounded === bufferGauge.lastFraction && !document.querySelector(
             ".nowPlayingBarPositionContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge), .videoOsdPositionSliderContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge)")) {
             return;
         }
-        if (document.visibilityState === "hidden") return;
         bufferGauge.lastFraction = rounded;
         setBufferGaugeDisplay(rounded);
     }
@@ -647,151 +617,6 @@ define([], function () {
         });
         bar.classList.add("radioMetaLiveBar-gauge");
         bar.classList.toggle("radioMetaLiveBar-empty", fraction <= 0);
-    }
-
-    // ---- Buffer level for the Dashboard (1.3.159) -------------------------
-    // The Dashboard's Now Playing card can only show a device's buffer if that
-    // device reports it: Emby's server doesn't know it. This player sends its
-    // own gauge level (on its own scale, so the card matches the player) for
-    // its own session: when it moves by 10% or more, when it reaches or leaves
-    // empty, and otherwise every 10 seconds. Nothing is sent without a station.
-    // At most one report a second, except reaching or leaving empty and the
-    // final clear. Reports go one at a time, in order, so a clear sent while
-    // another report is on its way can't be overtaken by it.
-    var BUFFER_REPORT_STEP = 0.10;
-    var BUFFER_REPORT_HEARTBEAT_MS = 10000;
-    var BUFFER_REPORT_MIN_GAP_MS = 1000;
-    var bufferReport = { sent: undefined, sentAt: 0, busy: false, queued: undefined };
-
-    function sendBufferLevel(level) {
-        var api = window.ApiClient;
-        if (!api || typeof api.ajax !== "function" || typeof api.getUrl !== "function") return;
-        if (bufferReport.busy) { bufferReport.queued = level; return; }
-        bufferReport.busy = true;
-        Promise.resolve().then(function () {
-            return api.ajax({
-                type: "POST",
-                url: api.getUrl("RadioMeta/MyBufferLevel"),
-                data: JSON.stringify({ Level: level }),
-                contentType: "application/json"
-            });
-        }).catch(function () {
-            // A failed report is retried on the next change or heartbeat.
-            if (level >= 0) bufferReport.sentAt = 0;
-        }).then(function () {
-            bufferReport.busy = false;
-            var next = bufferReport.queued;
-            bufferReport.queued = undefined;
-            if (next !== undefined) sendBufferLevel(next);
-        });
-    }
-
-    function reportBufferLevel(fraction) {
-        var now = Date.now();
-        var last = bufferReport.sent;
-        // A moment of "unknown" (the browser briefly reports no buffer) is not
-        // reported: the last level stands on the Dashboard until the next real
-        // reading. Only stopping the station clears it (clearBufferReport).
-        if (fraction == null) return;
-        var level = fraction;
-        var emptyChanged = last === undefined || (level <= 0) !== (last <= 0);
-        var moved = last !== undefined && Math.abs(level - last) >= BUFFER_REPORT_STEP;
-        var heartbeat = level >= 0 && now - bufferReport.sentAt >= BUFFER_REPORT_HEARTBEAT_MS;
-        if (!emptyChanged && !(moved && now - bufferReport.sentAt >= BUFFER_REPORT_MIN_GAP_MS) && !heartbeat) return;
-        bufferReport.sent = level;
-        bufferReport.sentAt = now;
-        sendBufferLevel(level);
-    }
-
-    function clearBufferReport() {
-        if (bufferReport.sent !== undefined && bufferReport.sent >= 0) sendBufferLevel(-1);
-        bufferReport.sent = undefined;
-        bufferReport.sentAt = 0;
-    }
-
-    // ---- Buffer gauge on the Dashboard card (1.3.159) ----------------------
-    // While the Dashboard shows a card with Radio Meta's LIVE line, the levels
-    // that devices report are read once a second and drawn on their cards.
-    // A card whose device doesn't report keeps the plain LIVE line.
-    var DASHBOARD_BUFFER_POLL_MS = 1000;
-    // levels: the last levels received, by session, so a card that Emby has
-    // just redrawn gets its level back at once instead of a full line.
-    // levelsAt: when they were last received; older than the server's own
-    // 30 s hold, they are dropped (after a gap, or while checks keep failing).
-    var DASHBOARD_LEVELS_MAX_AGE_MS = 30000;
-    var DASHBOARD_BUFFER_REQUEST_TIMEOUT_MS = 10000;
-    var dashboardBuffer = { timer: null, busy: false, levels: new Map(), levelsAt: 0 };
-
-    function currentDashboardLevels() {
-        if (dashboardBuffer.levels.size && Date.now() - dashboardBuffer.levelsAt > DASHBOARD_LEVELS_MAX_AGE_MS) {
-            dashboardBuffer.levels = new Map();
-        }
-        return dashboardBuffer.levels;
-    }
-
-    function applyDashboardFooterLevel(footer, retried) {
-        var bar = footer && footer.querySelector ? footer.querySelector(".radioMetaLiveBar") : null;
-        if (!bar) return;
-        var sessionId = footer.getAttribute("data-radiometa-session") || "";
-        var levels = currentDashboardLevels();
-        var level = levels.has(sessionId) ? Math.max(0, Math.min(1, levels.get(sessionId))) : null;
-        // A line that has no size yet (just added) is drawn on the next frame.
-        if (level != null && !retried && bar.getBoundingClientRect && !(bar.getBoundingClientRect().width > 0) &&
-            typeof window.requestAnimationFrame === "function") {
-            window.requestAnimationFrame(function () { applyDashboardFooterLevel(footer, true); });
-            return;
-        }
-        applyGaugeToBar(bar, level);
-    }
-
-    function dashboardLiveFooters() {
-        var dashboard = getDashboardNowPlayingContainer();
-        if (!dashboard || !dashboard.querySelectorAll) return [];
-        return Array.prototype.slice.call(dashboard.querySelectorAll(".radioMetaLiveCardFooter"));
-    }
-
-    function startDashboardBufferPolling() {
-        if (dashboardBuffer.timer || !window.setInterval) return;
-        dashboardBuffer.timer = window.setInterval(pollDashboardBufferLevels, DASHBOARD_BUFFER_POLL_MS);
-    }
-
-    function stopDashboardBufferPolling() {
-        if (dashboardBuffer.timer && window.clearInterval) window.clearInterval(dashboardBuffer.timer);
-        dashboardBuffer.timer = null;
-        // Levels from before a gap would be stale when the Dashboard is shown again.
-        dashboardBuffer.levels = new Map();
-        dashboardBuffer.levelsAt = 0;
-    }
-
-    function pollDashboardBufferLevels() {
-        if (document.visibilityState === "hidden" || dashboardBuffer.busy) return;
-        var footers = dashboardLiveFooters();
-        if (!footers.length) return;
-        // While checks fail, the saved levels age out and the cards go plain.
-        if (dashboardBuffer.levels.size && !currentDashboardLevels().size) footers.forEach(function (footer) { applyDashboardFooterLevel(footer); });
-        var api = window.ApiClient;
-        if (!api || typeof api.getJSON !== "function" || typeof api.getUrl !== "function") return;
-        dashboardBuffer.busy = true;
-        Promise.race([
-            Promise.resolve().then(function () { return api.getJSON(api.getUrl("RadioMeta/BufferLevels")); }),
-            // A request that never answers must not stop the checks for good.
-            new Promise(function (resolve, reject) {
-                window.setTimeout(function () { reject(new Error("timeout")); }, DASHBOARD_BUFFER_REQUEST_TIMEOUT_MS);
-            })
-        ]).then(function (response) {
-            var levels = new Map();
-            (response && Array.isArray(response.Items) ? response.Items : []).forEach(function (entry) {
-                var level = Number(entry && entry.Level);
-                if (entry && entry.SessionId && isFinite(level)) levels.set(String(entry.SessionId), level);
-            });
-            // The server keeps each level for 30 s after its last report, so a
-            // session missing here has really stopped reporting.
-            dashboardBuffer.levels = levels;
-            dashboardBuffer.levelsAt = Date.now();
-            dashboardLiveFooters().forEach(function (footer) { applyDashboardFooterLevel(footer); });
-        }).catch(function () {
-            // Leave the cards (and the last levels) as they are; the next poll tries again.
-        }).then(function () { dashboardBuffer.busy = false; });
     }
 
     function syncLargePlayerStationSlot(container, track, marker) {
@@ -1648,7 +1473,7 @@ define([], function () {
             stationRow.setAttribute("data-radiometa-station-key", stationKey);
         }
 
-        try { addDashboardLiveBar(element, original, track && track.sessionId); }
+        try { addDashboardLiveBar(element, original); }
         catch (error) { warn("could not add the LIVE line to the Dashboard card", error); }
 
         // If a future Emby card template adds rows beyond its native third
@@ -1732,7 +1557,6 @@ define([], function () {
         state.dashboardContainerFound = inDashboard;
 
         if (!inDashboard) {
-            stopDashboardBufferPolling();
             if (state.lastDashboardRoute) {
                 var marked = document.querySelectorAll('[data-radiometa-player-integration="1"]');
                 Array.prototype.forEach.call(marked, restoreDashboardElement);
@@ -1746,7 +1570,6 @@ define([], function () {
         }
 
         state.lastDashboardRoute = true;
-        startDashboardBufferPolling();
         if (!state.dashboardObserver && document.body && typeof MutationObserver === "function") {
             state.dashboardObserver = new MutationObserver(function () {
                 applyDashboardTracks();
@@ -1936,5 +1759,5 @@ define([], function () {
     }, 500);
 }());
 
-    return { version: "1.3.160" };
+    return { version: "1.3.161" };
 });

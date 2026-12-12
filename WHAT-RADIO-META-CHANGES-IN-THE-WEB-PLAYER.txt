@@ -90,15 +90,9 @@ back), Radio Meta puts it back on its next check, within 2.5 seconds.
   as in the EmbyAudio app, in the theme colour of the bar it stands in for
   (since 1.3.156). Since 1.3.158 the players' LIVE line is also a buffer
   gauge: its bright part shows the audio loaded ahead of what is heard (read
-  from Emby's player about four times a second). Since 1.3.159 the player
-  also reports that level to Radio Meta for the Dashboard card (POST
-  /RadioMeta/MyBufferLevel, only for its own session: when it moves by 10% or
-  more (at most once a second), reaches or leaves empty, or every 10 seconds,
-  also while the tab is in the background; nothing without a station; a
-  moment of "unknown" is not reported). The Dashboard reads the levels once a
-  second while it shows a Radio Meta LIVE line (GET /RadioMeta/BufferLevels,
-  admin only) and keeps the last level for a card that Emby redraws. The
-  server keeps a level for 30 seconds.
+  from Emby's player about four times a second; display only, nothing is
+  sent). The Dashboard card keeps the plain LIVE line (1.3.159-1.3.160 also
+  showed each device's buffer there; removed in 1.3.161).
   Mini-player: on its top line; its elapsed time is
   hidden. Big player: in the slider's place; the time numbers are hidden but
   keep their space. Radio Meta adds one small element to each slider area, one

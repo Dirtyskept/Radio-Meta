@@ -1,4 +1,12 @@
-Radio Meta v1.3.160 Mainline Source
+Radio Meta v1.3.161 Mainline Source
+
+Buffer gauge only in the players. The Dashboard's Now Playing card goes back
+to the plain LIVE line for every device; players no longer report their
+buffer, and the server routes for it (MyBufferLevel, BufferLevels) are
+removed. The players' own buffer gauge is unchanged. Until each browser is
+refreshed (Ctrl+F5), an older cached script may still call those two routes,
+so a few "not found" (404) lines for them in the Emby log are expected and
+harmless. Everything in v1.3.160 is retained:
 
 Station loudness levels for Auto level radio. Apps that measure loudness
 (Embience) report it per station, and Radio Meta keeps one shared level per

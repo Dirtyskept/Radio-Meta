@@ -1,5 +1,5 @@
 /*
- * Optional Node.js smoke test for the Radio Meta 1.3.160 embedded player bridge.
+ * Optional Node.js smoke test for the Radio Meta 1.3.161 embedded player bridge.
  * Simulates the Emby module/event contracts and the native display slots used
  * by Emby 4.10.x. It does not replace a live Emby/browser test.
  *
@@ -370,8 +370,8 @@ const testLiveBar = process.env.RADIOMETA_TEST_LIVE_BAR === "1";
 const testDashboardLive = process.env.RADIOMETA_TEST_DASHBOARD_LIVE === "1";
 // RADIOMETA_TEST_BUFFER_GAUGE=1: the players' LIVE line shows the buffer (1.3.158).
 const testBufferGauge = process.env.RADIOMETA_TEST_BUFFER_GAUGE === "1";
-// RADIOMETA_TEST_DASHBOARD_GAUGE=1: the player reports its level; the Dashboard
-// card shows the reported level of its own session (1.3.159).
+// RADIOMETA_TEST_DASHBOARD_GAUGE=1: since 1.3.161 the buffer gauge stays in the
+// players: nothing is reported and the Dashboard card keeps its plain LIVE line.
 const testDashboardGauge = process.env.RADIOMETA_TEST_DASHBOARD_GAUGE === "1";
 let dashboardHidden = false;
 const htmlRoot = new FakeElement("html");
@@ -398,8 +398,7 @@ let serverTracks = [{
 }];
 // Buffer levels: what this player posts, and what the server hands the Dashboard.
 const bufferPosts = [];
-let serverBufferLevels = [];
-let bufferLevelsHang = false;
+let bufferLevelRequests = 0;
 const apiClient = {
     getSessions() { return Promise.resolve(sessions); },
     ajax(options) {
@@ -410,8 +409,8 @@ const apiClient = {
     },
     getJSON(url) {
         if (url && url.indexOf("/RadioMeta/BufferLevels") === 0) {
-            if (bufferLevelsHang) return new Promise(() => { });
-            return Promise.resolve({ Items: serverBufferLevels });
+            bufferLevelRequests++;
+            return Promise.resolve({ Items: [] });
         }
         if (url && url.indexOf("/Artists") === 0) {
             artistLookups.push(url);
@@ -561,7 +560,7 @@ setTimeout(() => {
 }, 40);
 
 function checkResults() {
-    const integration = windowStub.__radioMetaPlayerIntegration1360;
+    const integration = windowStub.__radioMetaPlayerIntegration1361;
     const activeTrack = integration && integration.activeTrack;
     const result = {
         activeTrack: activeTrack && { song: activeTrack.song, artist: activeTrack.artist, station: activeTrack.station },
@@ -941,7 +940,7 @@ function runBigPlayerOpenTest() {
 }
 
 function checkOutdatedScript() {
-    const integration = windowStub.__radioMetaPlayerIntegration1360;
+    const integration = windowStub.__radioMetaPlayerIntegration1361;
     setTimeout(function () {
         const failures = [];
         if (versionChecks.length !== 1) failures.push("expected one version check, got " + versionChecks.length);
@@ -958,7 +957,7 @@ function checkOutdatedScript() {
 }
 
 function runPageHideTest() {
-    const integration = windowStub.__radioMetaPlayerIntegration1360;
+    const integration = windowStub.__radioMetaPlayerIntegration1361;
     const failures = [];
     function expect(condition, message) { if (!condition) failures.push(message); }
     function hookInPlace() {
@@ -1122,6 +1121,13 @@ function runBufferGaugeTest() {
     expect(bar().classList.contains("radioMetaLiveBar-gauge"), "a reported buffer should turn the gauge on");
     expect(fills()[0] === "100.0%" && fills()[1] === "44.4%", "the first buffer reading should fill 3/4 of the line");
 
+    // A hidden tab leaves the gauge alone (nothing to draw, nothing to send).
+    documentStub.visibilityState = "hidden";
+    fakeBuffer.end = 101;
+    tick();
+    expect(fills()[0] === "100.0%" && fills()[1] === "44.4%", "a hidden tab should leave the gauge as it was");
+    documentStub.visibilityState = "visible";
+
     fakeBuffer.end = 104; // draining to 4 s
     tick();
     expect(parseFloat(fills()[0]) > 30 && parseFloat(fills()[0]) < 45 && fills()[1] === "0.0%", "a draining buffer should shrink the bright part");
@@ -1148,75 +1154,32 @@ function runBufferGaugeTest() {
     }
     console.log("PASS: the LIVE line stays full with no buffer report, fills 3/4 on the first reading, shrinks as the buffer drains, shows empty with a dim LIVE, ignores what loads while paused, and stops for a song.");
 }
-
 function runDashboardGaugeTest() {
+    // 1.3.161: the buffer gauge stays in the players. The player sends nothing
+    // to the server and the Dashboard asks for nothing; the card keeps the plain line.
     const failures = [];
     const tick = () => intervalCallbacks.slice().forEach(callback => callback());
     const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
     const footer = () => dashboardCardBox.children.find(child => child.classList.contains("radioMetaLiveCardFooter"));
-    const cardBar = () => footer() && footer().children[0];
-    const cardFills = () => cardBar().children.filter(c => c.classList.contains("radioMetaLiveBar-line")).map(c => c.style.getPropertyValue("--radiometa-fill"));
     (async () => {
-        // The card knows which session it belongs to.
-        const sessionId = footer() && footer().getAttribute("data-radiometa-session");
-        if (sessionId !== sessions[0].Id) failures.push("the Dashboard LIVE line is not tied to its session (" + sessionId + ")");
-
-        // No report for that session: the plain line.
-        serverBufferLevels = [{ SessionId: "someone-else", Level: 0.2, AgeMs: 100 }];
-        tick(); await settle();
-        if (cardBar().classList.contains("radioMetaLiveBar-gauge")) failures.push("a card without a report should keep the plain line");
-
-        // A report for it: the card shows that level.
-        serverBufferLevels = [{ SessionId: sessions[0].Id, Level: 0.75, AgeMs: 100 }];
-        tick(); await settle();
-        if (!cardBar().classList.contains("radioMetaLiveBar-gauge") || cardFills()[0] !== "100.0%" || cardFills()[1] !== "44.4%") {
-            failures.push("the card should show the reported 3/4 (fills " + cardFills().join(",") + ")");
-        }
-        // Emby redraws the card: the LIVE line is rebuilt and gets the last level at
-        // once, without waiting for the next check (which here never answers).
-        bufferLevelsHang = true;
-        dashboardCardBox.removeChild(footer());
-        await new Promise(resolve => runNextPoll(resolve)); // Radio Meta's own refresh redraws the line
-        await settle();
-        if (!footer() || !cardBar().classList.contains("radioMetaLiveBar-gauge") || cardFills()[1] !== "44.4%") {
-            failures.push("a redrawn card should get its last level back at once (fills " + (footer() ? cardFills().join(",") : "no line") + ")");
-        }
-        bufferLevelsHang = false;
-        tick(); await settle();
-
-        serverBufferLevels = [{ SessionId: sessions[0].Id, Level: 0, AgeMs: 100 }];
-        tick(); await settle();
-        if (!cardBar().classList.contains("radioMetaLiveBar-empty")) failures.push("an empty report should dim the card's LIVE");
-        serverBufferLevels = [];
-        tick(); await settle();
-        if (cardBar().classList.contains("radioMetaLiveBar-gauge")) failures.push("a level that expired should bring back the plain line");
-
-        // This player reports its own level: on the first reading, on a 10% move, not on small moves.
         events.trigger(miniPlayerOsd, "displayitemupdated", [item, Object.assign({}, item), {}]);
         fakeBuffer.enabled = true; fakeBuffer.position = 100; fakeBuffer.end = 118;
         tick(); await settle();
-        fakeBuffer.end = 117.8; // tiny move
+        fakeBuffer.end = 100;
         tick(); await settle();
-        fakeBuffer.end = 108; // a big move within a second: held back (at most one report a second)
-        tick(); await settle();
-        fakeBuffer.end = 100; // empty: always reported at once
-        tick(); await settle();
-        fakeBuffer.enabled = false; // a moment of "unknown": not reported, the last level stands
-        tick(); await settle();
-        fakeBuffer.enabled = true;
         const ordinarySong = { Id: "music-item-report-test", Name: "Ordinary Song", MediaType: "Audio", Type: "Audio", RunTimeTicks: 2000000000 };
         events.trigger(miniPlayerOsd, "displayitemupdated", [ordinarySong, Object.assign({}, ordinarySong), {}]);
         await settle();
-        const posts = bufferPosts.map(level => Math.round(level * 100) / 100);
-        if (posts.length !== 3 || posts[0] !== 0.75 || posts[1] !== 0 || posts[2] !== -1) {
-            failures.push("the player should report 0.75, hold back a quick move, report empty (0), then clear (-1) for a song; it sent " + JSON.stringify(posts));
-        }
-
+        if (bufferPosts.length) failures.push("the player should not report its buffer any more (sent " + JSON.stringify(bufferPosts) + ")");
+        if (bufferLevelRequests) failures.push("the Dashboard should not ask for buffer levels any more");
+        const cardBar = footer() && footer().children[0];
+        if (!cardBar) failures.push("the Dashboard card lost its LIVE line");
+        else if (cardBar.classList.contains("radioMetaLiveBar-gauge")) failures.push("the Dashboard card's LIVE line should stay plain");
         if (failures.length) {
-            console.error("FAIL: Dashboard buffer gauge: " + failures.join("; ") + ".");
+            console.error("FAIL: Dashboard without buffer gauge: " + failures.join("; ") + ".");
             process.exitCode = 1;
             return;
         }
-        console.log("PASS: the player reports its gauge level (first reading, no small or too-quick moves, empty at once, no clear on a moment of unknown, cleared for a song); a redrawn card gets its last level back at once; and the Dashboard card shows its own session's level, empty as dim, and the plain line without a fresh report.");
+        console.log("PASS: the player keeps its buffer gauge to itself (no reports), the Dashboard asks for no levels, and the card keeps its plain LIVE line.");
     })();
 }

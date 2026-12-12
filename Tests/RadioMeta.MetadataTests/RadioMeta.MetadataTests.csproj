@@ -16,7 +16,6 @@
     <Compile Include="..\..\RadioMeta\RadioMetaAdaptiveRoutingStateStore.cs" Link="SharedSource\RadioMetaAdaptiveRoutingStateStore.cs" />
     <Compile Include="..\..\RadioMeta\RadioMetaAdaptiveMetadataRouting.cs" Link="SharedSource\RadioMetaAdaptiveMetadataRouting.cs" />
     <Compile Include="..\..\RadioMeta\RadioWebStreamStations.cs" Link="SharedSource\RadioWebStreamStations.cs" />
-    <Compile Include="..\..\RadioMeta\RadioBufferLevelStore.cs" Link="SharedSource\RadioBufferLevelStore.cs" />
     <Compile Include="..\..\RadioMeta\RadioStationLevelStore.cs" Link="SharedSource\RadioStationLevelStore.cs" />
   </ItemGroup>
 </Project>
