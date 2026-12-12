@@ -1,8 +1,8 @@
 define([], function () {
     'use strict';
 
-    window.__radioMetaDashboardControllerInfo_v1359 = {
-        version: '1.3.159',
+    window.__radioMetaDashboardControllerInfo_v1360 = {
+        version: '1.3.160',
         initialized: true,
         sourceMode: 'bundled-source-sections',
         sections: [

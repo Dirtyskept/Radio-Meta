@@ -94,6 +94,15 @@
                 <p id="radioTitleFixesStatus" class="fieldDescription" role="status" aria-live="polite">Loading...</p>
                 <div id="radioTitleFixes" class="paperList radioMetaList" aria-live="polite"></div>
             </div>
+
+            <div class="verticalSection">
+                <div class="sectionTitleContainer flex align-items-center">
+                    <h2 class="sectionTitle">Station loudness levels</h2>
+                </div>
+                <p class="fieldDescription">Learned from listening in apps with Auto level radio (Embience), so every station plays at about the same loudness. A station counts once 2 minutes have been measured. Reset a station to learn it again, for example after it changes its sound.</p>
+                <p id="radioStationLevelsStatus" class="fieldDescription" role="status" aria-live="polite">Loading...</p>
+                <div id="radioStationLevels" class="paperList radioMetaList" aria-live="polite"></div>
+            </div>
         </div>
 
         <!-- ============================== SETTINGS ============================== -->
@@ -121,6 +130,10 @@
                             <span>Stations outside the station folder</span>
                         </label>
                         <div class="fieldDescription toggleFieldDescription">Also reads metadata for audio stations playing from another folder or straight from a web address (for example WebStreams). Nothing outside the station folder is listed, scanned or changed.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" id="radioStationLevelTarget" type="number" min="-30" max="-6" step="0.5" label="Target loudness for Auto level radio (LUFS)" />
+                        <div class="fieldDescription">The loudness every station is levelled to in apps with Auto level radio. -16 suits most listening; closer to 0 is louder. Between -30 and -6.</div>
                     </div>
                     <p id="radioPathSettingsStatus" class="fieldDescription" role="status" aria-live="polite">Loading...</p>
                     <button is="emby-button" type="button" id="radioPathSettingsSave" class="raised button-submit block">

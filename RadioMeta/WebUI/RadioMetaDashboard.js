@@ -1,8 +1,8 @@
 define([], function () {
     'use strict';
 
-    window.__radioMetaDashboardControllerInfo_v1359 = {
-        version: '1.3.159',
+    window.__radioMetaDashboardControllerInfo_v1360 = {
+        version: '1.3.160',
         initialized: true,
         sourceMode: 'bundled-source-sections',
         sections: [
@@ -2065,6 +2065,115 @@ define([], function () {
         });
         }
 
+        // ---- Station loudness levels (1.3.160) ----------------------------
+        // Levels learned from listening (Auto level radio in Embience), stored
+        // by Radio Meta. Shown read-only with a reset per station.
+        var stationLevelsRequestInProgress = false;
+        var stationLevelResetInProgress = false;
+
+        function formatSignedDb(value) {
+            var number = Number(value);
+            if (!isFinite(number)) return '';
+            var rounded = Math.round(number * 10) / 10;
+            return (rounded > 0 ? '+' : '') + rounded.toFixed(1) + ' dB';
+        }
+
+        function formatListenTime(seconds) {
+            var total = Math.max(0, Math.round(Number(seconds) || 0));
+            var hours = Math.floor(total / 3600);
+            var minutes = Math.floor((total % 3600) / 60);
+            if (hours > 0) return hours + ' h ' + minutes + ' min';
+            if (minutes > 0) return minutes + ' min';
+            return total + ' s';
+        }
+
+        function renderStationLevels(data) {
+            var container = radioMetaById('radioStationLevels');
+            var status = radioMetaById('radioStationLevelsStatus');
+            if (!container || !status) return;
+            container.replaceChildren();
+            var items = getValue(data, 'Items', 'items') || [];
+            var target = Number(getValue(data, 'TargetLufs', 'targetLufs'));
+            if (!items.length) {
+                status.textContent = 'No station levels learned yet.';
+                return;
+            }
+            var readyCount = items.filter(function (item) { return !!getValue(item, 'Ready', 'ready'); }).length;
+            status.textContent = items.length + ' station(s) measured, ' + readyCount + ' ready. Target: ' + (isFinite(target) ? target : -16) + ' LUFS.';
+            items.forEach(function (item) {
+                var itemId = String(getValue(item, 'ItemId', 'itemId') || '');
+                var name = String(getValue(item, 'StationName', 'stationName') || '') || ('Item ' + itemId);
+                var ready = !!getValue(item, 'Ready', 'ready');
+                var lufs = Number(getValue(item, 'Lufs', 'lufs'));
+                var seconds = getValue(item, 'Seconds', 'seconds');
+                var row = document.createElement('div');
+                row.className = 'listItem listItem-border radio-station-level';
+                var details = document.createElement('div');
+                details.className = 'listItemBody two-line radio-station-level-text';
+                addText(details, 'listItemBodyText radio-station-level-name', name);
+                var parts = [];
+                if (isFinite(lufs)) parts.push('Loudness ' + (Math.round(lufs * 10) / 10).toFixed(1) + ' LUFS');
+                parts.push(ready ? 'Gain ' + formatSignedDb(getValue(item, 'GainDb', 'gainDb')) : 'Not ready yet');
+                parts.push('Measured ' + formatListenTime(seconds));
+                addText(details, 'listItemBodyText listItemBodyText-secondary secondaryText radio-station-level-detail', parts.join(' · '));
+                row.appendChild(details);
+                var reset = document.createElement('button');
+                reset.type = 'button';
+                reset.className = 'radio-station-level-reset';
+                makeRadioMetaIconButton(reset, 'refresh');
+                reset.title = 'Reset';
+                reset.setAttribute('data-station-level-reset', itemId);
+                reset.setAttribute('data-station-level-name', name);
+                reset.setAttribute('aria-label', 'Reset the loudness level of ' + name);
+                row.appendChild(reset);
+                container.appendChild(row);
+            });
+        }
+
+        function loadStationLevels() {
+            var status = radioMetaById('radioStationLevelsStatus');
+            if (!status || stationLevelsRequestInProgress) return;
+            stationLevelsRequestInProgress = true;
+            ApiClient.getJSON(ApiClient.getUrl('RadioMeta/StationLevels'))
+                .then(function (data) {
+                    var error = getValue(data, 'Error', 'error');
+                    if (error) throw new Error(error);
+                    renderStationLevels(data);
+                })
+                .catch(function (error) {
+                    status.textContent = 'Unable to load station levels: ' + (error && error.message ? error.message : String(error));
+                    console.error('Radio Meta station levels load:', error);
+                })
+                .finally(function () { stationLevelsRequestInProgress = false; });
+        }
+
+        function resetStationLevel(itemId, name) {
+            var status = radioMetaById('radioStationLevelsStatus');
+            if (!status || !itemId || stationLevelResetInProgress) return;
+            radioMetaConfirm('Reset the loudness level of "' + (name || itemId) + '"? It will be learned again from the next listening.').then(function (confirmed) {
+                if (!confirmed) return;
+                stationLevelResetInProgress = true;
+                view.querySelectorAll('.radio-station-level-reset').forEach(function (button) { button.disabled = true; });
+                status.textContent = 'Resetting the station level...';
+                ApiClient.ajax({
+                    type: 'POST',
+                    url: ApiClient.getUrl('RadioMeta/StationLevels/Reset'),
+                    data: JSON.stringify({ ItemId: itemId }),
+                    contentType: 'application/json',
+                    dataType: 'json'
+                }).then(radioMetaReadJson).then(function (data) {
+                    var error = getValue(data, 'Error', 'error');
+                    if (error) throw new Error(error);
+                    renderStationLevels(data);
+                }).catch(function (error) {
+                    status.textContent = 'Unable to reset the station level: ' + (error && error.message ? error.message : String(error));
+                    console.error('Radio Meta station level reset:', error);
+                }).finally(function () {
+                    stationLevelResetInProgress = false;
+                    view.querySelectorAll('.radio-station-level-reset').forEach(function (button) { button.disabled = false; });
+                });
+            });
+        }
         function setHistoryButtonsDisabled(disabled) {
             var clearButton = radioMetaById('radioHistoryClear');
             var historyContainer = radioMetaById('radioHistory');
@@ -2240,6 +2349,11 @@ define([], function () {
                         // Missing values from an older server default to on.
                         outsideFolderInput.checked = getValue(data, 'EnableStationsOutsideFolder', 'enableStationsOutsideFolder') !== false;
                     }
+                    var levelTargetInput = radioMetaById('radioStationLevelTarget');
+                    var levelTarget = getValue(data, 'StationLevelTargetLufs', 'stationLevelTargetLufs');
+                    if (levelTargetInput && typeof levelTarget === 'number' && isFinite(levelTarget)) {
+                        levelTargetInput.value = String(levelTarget);
+                    }
 
                     var automatic = !!getValue(data, 'AutomaticStationDetection', 'automaticStationDetection');
                     var folderAvailable = !!getValue(data, 'StationFolderAvailable', 'stationFolderAvailable');
@@ -2301,6 +2415,17 @@ define([], function () {
                 status.textContent = 'Paths must be 1024 characters or fewer.';
                 return;
             }
+            // Auto level radio target (1.3.160); a blank field keeps the saved value.
+            var levelTargetInput = radioMetaById('radioStationLevelTarget');
+            var levelTargetText = levelTargetInput ? String(levelTargetInput.value || '').trim() : '';
+            var levelTarget;
+            if (levelTargetText.length) {
+                levelTarget = Number(levelTargetText);
+                if (!isFinite(levelTarget) || levelTarget < -30 || levelTarget > -6) {
+                    status.textContent = 'Target loudness must be between -30 and -6 LUFS.';
+                    return;
+                }
+            }
 
             pathSettingsSaveInProgress = true;
             if (saveButton) {
@@ -2320,7 +2445,8 @@ define([], function () {
                     FfprobePath: ffprobePath,
                     EnableAdaptiveMetadataRouting: adaptiveRoutingInput.checked,
                     // Sent only when the checkbox exists, so the saved value is otherwise kept.
-                    EnableStationsOutsideFolder: outsideFolderInput ? outsideFolderInput.checked : undefined
+                    EnableStationsOutsideFolder: outsideFolderInput ? outsideFolderInput.checked : undefined,
+                    StationLevelTargetLufs: levelTarget
                 }),
                 contentType: 'application/json',
                 dataType: 'json'
@@ -2349,6 +2475,10 @@ define([], function () {
                 }
                 if (outsideFolderInput && replyHas('EnableStationsOutsideFolder', 'enableStationsOutsideFolder')) {
                     outsideFolderInput.checked = getValue(data, 'EnableStationsOutsideFolder', 'enableStationsOutsideFolder') !== false;
+                }
+                if (levelTargetInput && replyHas('StationLevelTargetLufs', 'stationLevelTargetLufs')) {
+                    levelTargetInput.value = String(getValue(data, 'StationLevelTargetLufs', 'stationLevelTargetLufs'));
+                    loadStationLevels();
                 }
                 updateStationFolderShortcut(stationFolderInput.value);
                 var message = String(getValue(data, 'Message', 'message') || 'Path settings saved to the plugin XML.');
@@ -2408,6 +2538,12 @@ define([], function () {
             var stationRemove = target.closest('button[data-station-mode-remove]');
             if (stationRemove) {
                 removeStationModeRule(stationRemove.getAttribute('data-station-mode-remove'));
+                return;
+            }
+
+            var stationLevelReset = target.closest('button[data-station-level-reset]');
+            if (stationLevelReset) {
+                resetStationLevel(stationLevelReset.getAttribute('data-station-level-reset'), stationLevelReset.getAttribute('data-station-level-name'));
                 return;
             }
 
@@ -2582,6 +2718,7 @@ define([], function () {
             loadIgnorePhrases();
             loadTitleCleanupRules();
             loadTitleCorrections();
+            loadStationLevels();
             loadPathSettings();
 
             if (refreshTimer === null) {
@@ -3145,7 +3282,7 @@ define([], function () {
 
             var checks = [];
             var startedAt = new Date();
-            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1359;
+            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1360;
             diagnosticAddCheck(checks,
                 dashboardControllerInfo && dashboardControllerInfo.initialized === true ? 'PASS' : 'WARN',
                 'Dashboard controller bundle',
@@ -3253,7 +3390,7 @@ define([], function () {
 
                 var localPlayerItemId = '';
                 try {
-                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1359;
+                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1360;
                     var bridgePlayer = bridgeForSessionMatch && bridgeForSessionMatch.modules &&
                         bridgeForSessionMatch.modules.currentPlayer && bridgeForSessionMatch.modules.currentPlayer.get();
                     var bridgeItem = bridgePlayer && bridgeForSessionMatch.modules.playbackManager &&
@@ -3465,7 +3602,7 @@ define([], function () {
                     var bridgeLookupWindow = window;
                     for (var bridgeLookupDepth = 0; bridgeLookupDepth < 5; bridgeLookupDepth++) {
                         try {
-                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1359 || null;
+                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1360 || null;
                             if (browserPlayerBridge || !bridgeLookupWindow.parent || bridgeLookupWindow.parent === bridgeLookupWindow) break;
                             bridgeLookupWindow = bridgeLookupWindow.parent;
                         } catch (_) {

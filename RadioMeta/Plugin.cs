@@ -105,6 +105,12 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     // Number of most-recent played tracks retained in the history JSON.
     public int RadioHistoryLimit { get; set; } = 200;
 
+    // Auto level radio (1.3.160): the loudness every station is levelled to.
+    public const double DefaultStationLevelTargetLufs = -16;
+    public const double MinStationLevelTargetLufs = -30;
+    public const double MaxStationLevelTargetLufs = -6;
+    public double StationLevelTargetLufs { get; set; } = DefaultStationLevelTargetLufs;
+
     // Also read metadata for audio .strm stations outside StationFolder, for example
     // in a library made by another plugin. Uses the same rule as automatic mode: the
     // playing .strm must be an Emby Audio item. Other folders are never listed,
@@ -160,6 +166,28 @@ public sealed class RadioMetaPlugin :
     public RadioCurrentlyPlayingStationStore CurrentlyPlayingStationStore { get; } = new();
 
     public RadioPlayHistoryStore? HistoryStore { get; private set; }
+
+    public RadioStationLevelStore? StationLevelStore { get; private set; }
+
+    public double GetStationLevelTargetLufs()
+    {
+        var value = Configuration.StationLevelTargetLufs;
+        if (double.IsNaN(value) || double.IsInfinity(value)) return PluginConfiguration.DefaultStationLevelTargetLufs;
+        return Math.Clamp(value, PluginConfiguration.MinStationLevelTargetLufs, PluginConfiguration.MaxStationLevelTargetLufs);
+    }
+
+    public void InitializeStationLevelStore(ILogger logger)
+    {
+        var configurationDirectory = Path.GetDirectoryName(ConfigurationFilePath);
+        if (string.IsNullOrWhiteSpace(configurationDirectory))
+        {
+            throw new InvalidOperationException("The Radio Meta configuration directory could not be determined.");
+        }
+
+        StationLevelStore = new RadioStationLevelStore(
+            Path.Combine(configurationDirectory, "RadioMetaStationLevels.json"),
+            message => logger.Error(message));
+    }
 
     /// <summary>Runtime state for diagnostic-only health checks of background event handlers.</summary>
     public bool StationCaptureStarted { get; internal set; }
@@ -463,6 +491,17 @@ public sealed class RadioMetaEntryPoint : IServerEntryPoint
         {
             _logger.Error(
                 "Radio play history could not be initialized ({0}).",
+                ex.GetType().Name);
+        }
+
+        try
+        {
+            _plugin.InitializeStationLevelStore(_logger);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(
+                "Radio station levels could not be initialized ({0}).",
                 ex.GetType().Name);
         }
 

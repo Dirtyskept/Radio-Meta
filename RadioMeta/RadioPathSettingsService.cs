@@ -47,7 +47,19 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
             };
         }
 
+        var targetLufs = request.StationLevelTargetLufs;
+        if (targetLufs.HasValue &&
+            (double.IsNaN(targetLufs.Value) || targetLufs.Value < PluginConfiguration.MinStationLevelTargetLufs ||
+             targetLufs.Value > PluginConfiguration.MaxStationLevelTargetLufs))
+        {
+            return new RadioPathSettingsResponse
+            {
+                Error = "Target loudness must be between -30 and -6 LUFS."
+            };
+        }
+
         var configuration = plugin.Configuration;
+        var previousTargetLufs = configuration.StationLevelTargetLufs;
         var previousStationFolder = configuration.StationFolder;
         var previousFfprobePath = configuration.FfprobePath;
         var previousAdaptiveRouting = configuration.EnableAdaptiveMetadataRouting;
@@ -56,6 +68,7 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
         configuration.FfprobePath = ffprobePath;
         configuration.EnableAdaptiveMetadataRouting = request.EnableAdaptiveMetadataRouting ?? previousAdaptiveRouting;
         configuration.EnableStationsOutsideFolder = request.EnableStationsOutsideFolder ?? previousOutsideFolder;
+        if (targetLufs.HasValue) configuration.StationLevelTargetLufs = Math.Round(targetLufs.Value, 1);
 
         // Recorded for Diagnostics and the Emby log (1.3.153): which device saved,
         // and whether each path was set, changed, cleared or left alone.
@@ -90,6 +103,7 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
             configuration.FfprobePath = previousFfprobePath;
             configuration.EnableAdaptiveMetadataRouting = previousAdaptiveRouting;
             configuration.EnableStationsOutsideFolder = previousOutsideFolder;
+            configuration.StationLevelTargetLufs = previousTargetLufs;
             return new RadioPathSettingsResponse
             {
                 Error = "The path settings could not be saved to the plugin XML configuration."
@@ -172,7 +186,8 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
             ResolvedFfprobePath = resolvedFfprobe,
             FfprobeAvailable = !string.IsNullOrWhiteSpace(resolvedFfprobe) && File.Exists(resolvedFfprobe),
             EnableAdaptiveMetadataRouting = plugin.Configuration.EnableAdaptiveMetadataRouting,
-            EnableStationsOutsideFolder = plugin.Configuration.EnableStationsOutsideFolder
+            EnableStationsOutsideFolder = plugin.Configuration.EnableStationsOutsideFolder,
+            StationLevelTargetLufs = plugin.GetStationLevelTargetLufs()
         };
     }
 }

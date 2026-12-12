@@ -40,6 +40,12 @@
                 return;
             }
 
+            var stationLevelReset = target.closest('button[data-station-level-reset]');
+            if (stationLevelReset) {
+                resetStationLevel(stationLevelReset.getAttribute('data-station-level-reset'), stationLevelReset.getAttribute('data-station-level-name'));
+                return;
+            }
+
             var exactCorrectionRemove = target.closest('button[data-title-correction-index]');
             if (exactCorrectionRemove) {
                 removeTitleCorrection(exactCorrectionRemove.getAttribute('data-title-correction-index'));
@@ -211,6 +217,7 @@
             loadIgnorePhrases();
             loadTitleCleanupRules();
             loadTitleCorrections();
+            loadStationLevels();
             loadPathSettings();
 
             if (refreshTimer === null) {

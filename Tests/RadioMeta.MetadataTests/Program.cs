@@ -38,6 +38,53 @@ var tests = new List<(string Name, Action Test)>
         Equal("Artist", parsed.Artist);
         Equal("Song - Live Version", parsed.SongTitle);
     }),
+    ("Station levels average in the power domain, weighted by seconds (1.3.160)", () =>
+    {
+        // Equal weights: -10 and -20 LUFS average to 10*log10((0.1+0.01)/2) = -12.596.
+        Equal("-12.6", Math.Round(RadioStationLevelStore.CombineLufs(-10, 100, -20, 100), 1).ToString(CultureInfo.InvariantCulture));
+        // Nothing stored yet: the new value is taken as it is.
+        Equal("-14", RadioStationLevelStore.CombineLufs(0, 0, -14, 60).ToString(CultureInfo.InvariantCulture));
+        // The stored weight is capped at 60 minutes: an old value worth 10 hours counts as 3600-120 s.
+        var capped = RadioStationLevelStore.CombineLufs(-20, 36000, -10, 120);
+        var expected = 10 * Math.Log10((Math.Pow(10, -2) * 3480 + Math.Pow(10, -1) * 120) / 3600);
+        Equal(Math.Round(expected, 3).ToString(CultureInfo.InvariantCulture), Math.Round(capped, 3).ToString(CultureInfo.InvariantCulture));
+    }),
+    ("Station levels: ready at 120 s, seconds keep growing, bad reports rejected, saved and loaded (1.3.160)", () =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), "rm-levels-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var store = new RadioStationLevelStore(path);
+            var now = DateTimeOffset.UtcNow;
+            Equal("False", (store.Add("101", "Test FM", -11, 60, now)!.Ready).ToString());
+            Equal("True", (store.Add("101", "Test FM", -11, 60, now)!.Ready).ToString());
+            for (var i = 0; i < 40; i++) store.Add("101", "Test FM", -11, 120, now);
+            var entry = store.Get("101")!;
+            Equal("4920", entry.Seconds.ToString(CultureInfo.InvariantCulture));
+            Equal("3600", entry.WeightSeconds.ToString(CultureInfo.InvariantCulture));
+            Equal("-11", Math.Round(entry.Lufs, 6).ToString(CultureInfo.InvariantCulture));
+            Equal("True", (store.Add("101", "Test FM", 3, 60, now) is null).ToString());
+            Equal("True", (store.Add("101", "Test FM", -12, 10, now) is null).ToString());
+            Equal("True", (store.Add("101", "Test FM", -12, 700, now) is null).ToString());
+            Equal("True", (store.Add("101", "Test FM", double.NaN, 60, now) is null).ToString());
+            var reloaded = new RadioStationLevelStore(path).Get("101")!;
+            Equal("Test FM|4920", reloaded.StationName + "|" + reloaded.Seconds.ToString(CultureInfo.InvariantCulture));
+            Equal("True", store.Remove("101").ToString());
+            Equal("True", (new RadioStationLevelStore(path).Get("101") is null).ToString());
+
+            // A file without weights (older or hand-edited) counts its measured seconds.
+            File.WriteAllText(path, "[{\"ItemId\":\"202\",\"Lufs\":-20,\"Seconds\":1200}]");
+            var old = new RadioStationLevelStore(path);
+            Equal("1200", old.Get("202")!.WeightSeconds.ToString(CultureInfo.InvariantCulture));
+            var mixed = old.Add("202", "Old FM", -10, 120, now)!;
+            Equal(Math.Round(10 * Math.Log10((0.01 * 1200 + 0.1 * 120) / 1320), 3).ToString(CultureInfo.InvariantCulture),
+                Math.Round(mixed.Lufs, 3).ToString(CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }),
     ("Buffer levels are kept per session, clamped, cleared and expired (1.3.159)", () =>
     {
         RadioBufferLevelStore.Reset();
@@ -451,7 +498,7 @@ var tests = new List<(string Name, Action Test)>
 };
 
 var failed = 0;
-Console.WriteLine("Radio Meta v1.3.159 - Offline Metadata Regression Harness");
+Console.WriteLine("Radio Meta v1.3.160 - Offline Metadata Regression Harness");
 Console.WriteLine("Runs the same parsing source used by the plugin. No network, Emby server, or audio is used.");
 Console.WriteLine(new string('-', 72));
 foreach (var item in tests)

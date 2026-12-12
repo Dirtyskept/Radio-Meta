@@ -1,4 +1,13 @@
-Radio Meta v1.3.159 Mainline Source
+Radio Meta v1.3.160 Mainline Source
+
+Station loudness levels for Auto level radio. Apps that measure loudness
+(Embience) report it per station, and Radio Meta keeps one shared level per
+station so every device plays stations at about the same loudness. Levels are
+saved to disk, count once 2 minutes have been measured, and slowly follow a
+station if its sound changes. The settings page lists the learned levels with a
+reset per station, and the Settings tab has the target loudness (default -16
+LUFS). Routes: GET/POST /RadioMeta/StationLevel. Everything in v1.3.159 is
+retained:
 
 Buffer gauge on the Dashboard (trial). The Dashboard's Now Playing card now
 shows the buffer gauge for devices that report it: Emby's web app with Radio

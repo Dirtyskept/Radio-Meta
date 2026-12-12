@@ -170,6 +170,8 @@ public sealed class RadioPathSettingsResponse
     public bool EnableAdaptiveMetadataRouting { get; set; } = true;
     // Also read metadata for audio .strm stations outside the station folder.
     public bool EnableStationsOutsideFolder { get; set; } = true;
+    // Auto level radio (1.3.160): the loudness every station is levelled to.
+    public double StationLevelTargetLufs { get; set; } = PluginConfiguration.DefaultStationLevelTargetLufs;
 }
 
 [Route("/RadioMeta/PathSettings", "GET")]
@@ -189,6 +191,8 @@ public sealed class SaveRadioPathSettings : IReturn<RadioPathSettingsResponse>
     public bool? EnableAdaptiveMetadataRouting { get; set; }
     // Nullable for the same reason: older dashboards keep the saved value.
     public bool? EnableStationsOutsideFolder { get; set; }
+    // Nullable too (1.3.160): -30 to -6 LUFS; missing keeps the saved value.
+    public double? StationLevelTargetLufs { get; set; }
 }
 
 public sealed class RadioCurrentTrackDto

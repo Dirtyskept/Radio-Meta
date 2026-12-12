@@ -173,6 +173,11 @@
                         // Missing values from an older server default to on.
                         outsideFolderInput.checked = getValue(data, 'EnableStationsOutsideFolder', 'enableStationsOutsideFolder') !== false;
                     }
+                    var levelTargetInput = radioMetaById('radioStationLevelTarget');
+                    var levelTarget = getValue(data, 'StationLevelTargetLufs', 'stationLevelTargetLufs');
+                    if (levelTargetInput && typeof levelTarget === 'number' && isFinite(levelTarget)) {
+                        levelTargetInput.value = String(levelTarget);
+                    }
 
                     var automatic = !!getValue(data, 'AutomaticStationDetection', 'automaticStationDetection');
                     var folderAvailable = !!getValue(data, 'StationFolderAvailable', 'stationFolderAvailable');
@@ -234,6 +239,17 @@
                 status.textContent = 'Paths must be 1024 characters or fewer.';
                 return;
             }
+            // Auto level radio target (1.3.160); a blank field keeps the saved value.
+            var levelTargetInput = radioMetaById('radioStationLevelTarget');
+            var levelTargetText = levelTargetInput ? String(levelTargetInput.value || '').trim() : '';
+            var levelTarget;
+            if (levelTargetText.length) {
+                levelTarget = Number(levelTargetText);
+                if (!isFinite(levelTarget) || levelTarget < -30 || levelTarget > -6) {
+                    status.textContent = 'Target loudness must be between -30 and -6 LUFS.';
+                    return;
+                }
+            }
 
             pathSettingsSaveInProgress = true;
             if (saveButton) {
@@ -253,7 +269,8 @@
                     FfprobePath: ffprobePath,
                     EnableAdaptiveMetadataRouting: adaptiveRoutingInput.checked,
                     // Sent only when the checkbox exists, so the saved value is otherwise kept.
-                    EnableStationsOutsideFolder: outsideFolderInput ? outsideFolderInput.checked : undefined
+                    EnableStationsOutsideFolder: outsideFolderInput ? outsideFolderInput.checked : undefined,
+                    StationLevelTargetLufs: levelTarget
                 }),
                 contentType: 'application/json',
                 dataType: 'json'
@@ -282,6 +299,10 @@
                 }
                 if (outsideFolderInput && replyHas('EnableStationsOutsideFolder', 'enableStationsOutsideFolder')) {
                     outsideFolderInput.checked = getValue(data, 'EnableStationsOutsideFolder', 'enableStationsOutsideFolder') !== false;
+                }
+                if (levelTargetInput && replyHas('StationLevelTargetLufs', 'stationLevelTargetLufs')) {
+                    levelTargetInput.value = String(getValue(data, 'StationLevelTargetLufs', 'stationLevelTargetLufs'));
+                    loadStationLevels();
                 }
                 updateStationFolderShortcut(stationFolderInput.value);
                 var message = String(getValue(data, 'Message', 'message') || 'Path settings saved to the plugin XML.');
