@@ -1,4 +1,4 @@
-RADIO META TESTS (v1.3.165)
+RADIO META TESTS (v1.3.166)
 ===========================
 
 None of these tests use the network, a real Emby server or audio. They are
@@ -48,7 +48,7 @@ Run from the package folder:
         RADIOMETA_TEST_LIVE_BAR           LIVE line in the players' slider areas
         RADIOMETA_TEST_DASHBOARD_LIVE     Dashboard LIVE line: no duplicates,
                                           progress bar, leaving the Dashboard
-        RADIOMETA_TEST_BUFFER_GAUGE       players' buffer gauge (fake player)
+        RADIOMETA_TEST_BUFFER_GAUGE       players' buffer bar: always times, empty with no reading
         RADIOMETA_TEST_DASHBOARD_GAUGE    nothing reported; card line stays plain
         RADIOMETA_TEST_DASHBOARD_ALL_LIVE every live station's card gets the line,
                                           also without song info

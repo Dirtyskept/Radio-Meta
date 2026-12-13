@@ -195,7 +195,8 @@ public sealed class SaveRadioPathSettings : IReturn<RadioPathSettingsResponse>
     public bool? EnableStationsOutsideFolder { get; set; }
     // Nullable too (1.3.160): -30 to -6 LUFS; missing keeps the saved value.
     public double? StationLevelTargetLufs { get; set; }
-    // Nullable too (1.3.164): classic, 30, 45, 60 or 120; missing keeps the saved value.
+    // Nullable too (1.3.164): 30, 45, 60 or 120 ("classic", removed in 1.3.166,
+    // is saved as 45); missing keeps the saved value.
     public string? BufferBar { get; set; }
 }
 

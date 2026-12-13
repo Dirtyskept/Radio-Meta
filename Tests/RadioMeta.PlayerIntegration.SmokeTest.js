@@ -1,5 +1,5 @@
 /*
- * Optional Node.js smoke test for the Radio Meta 1.3.165 embedded player bridge.
+ * Optional Node.js smoke test for the Radio Meta 1.3.166 embedded player bridge.
  * Simulates the Emby module/event contracts and the native display slots used
  * by Emby 4.10.x. It does not replace a live Emby/browser test.
  *
@@ -428,8 +428,8 @@ let serverTracks = [{
 // Buffer levels: what this player posts, and what the server hands the Dashboard.
 const bufferPosts = [];
 let bufferLevelRequests = 0;
-// 1.3.164: the web players' buffer bar setting. The older tests keep the classic
-// LIVE gauge; RADIOMETA_TEST_BUFFER_TIMES uses the 45 s bar with times.
+// 1.3.164: the web players' buffer bar setting. The other tests get the
+// removed "classic" (read as 45 s since 1.3.166); BUFFER_TIMES gets "45".
 let playerBufferBar = process.env.RADIOMETA_TEST_BUFFER_TIMES === "1" ? "45" : "classic";
 let playerSettingsRequests = 0;
 const apiClient = {
@@ -602,7 +602,7 @@ setTimeout(() => {
 }, 40);
 
 function checkResults() {
-    const integration = windowStub.__radioMetaPlayerIntegration1365;
+    const integration = windowStub.__radioMetaPlayerIntegration1366;
     const activeTrack = integration && integration.activeTrack;
     const result = {
         activeTrack: activeTrack && { song: activeTrack.song, artist: activeTrack.artist, station: activeTrack.station },
@@ -982,7 +982,7 @@ function runBigPlayerOpenTest() {
 }
 
 function checkOutdatedScript() {
-    const integration = windowStub.__radioMetaPlayerIntegration1365;
+    const integration = windowStub.__radioMetaPlayerIntegration1366;
     setTimeout(function () {
         const failures = [];
         if (versionChecks.length !== 1) failures.push("expected one version check, got " + versionChecks.length);
@@ -999,7 +999,7 @@ function checkOutdatedScript() {
 }
 
 function runPageHideTest() {
-    const integration = windowStub.__radioMetaPlayerIntegration1365;
+    const integration = windowStub.__radioMetaPlayerIntegration1366;
     const failures = [];
     function expect(condition, message) { if (!condition) failures.push(message); }
     function hookInPlace() {
@@ -1115,7 +1115,7 @@ function runLiveBarTest() {
         process.exitCode = 1;
         return;
     }
-    console.log("PASS: a live station adds one LIVE line (line - LIVE - line) to the mini-player and big player slider areas and marks the page live, without removing Emby's slider; a song, an empty display update, or a stop with nothing next clears the mark, and a stop with a next item waits for that item's start. (CSS is not applied in this test.)");
+    console.log("PASS: a live station adds one bar (two line halves and the hidden LIVE word; the players show it as the buffer bar with times since 1.3.166) to the mini-player and big player slider areas and marks the page live, without removing Emby's slider; a song, an empty display update, or a stop with nothing next clears the mark, and a stop with a next item waits for that item's start. (CSS is not applied in this test.)");
 }
 
 function runDashboardLiveTest() {
@@ -1148,53 +1148,85 @@ function runDashboardLiveTest() {
 }
 
 function runBufferGaugeTest() {
+    // 1.3.166: the players always show the buffer bar with times (no LIVE word,
+    // no adaptive gauge). The server still says "classic" in this mode, which
+    // now reads as the 45 s default. No buffer reading means an empty bar.
     const failures = [];
     const bar = () => miniPositionContainer.children.find(child => child.classList.contains("radioMetaLiveBar"));
     const fills = () => bar().children.filter(c => c.classList.contains("radioMetaLiveBar-line")).map(c => c.style.getPropertyValue("--radiometa-fill"));
+    const timeText = side => {
+        const row = bigPositionContainer.parentElement;
+        const element = row && row.children.find(child => child.classList.contains("radioMetaBufferTime-" + side));
+        return element ? element.textContent : null;
+    };
     const tick = () => intervalCallbacks.slice().forEach(callback => callback());
-    function expect(condition, message) { if (!condition) failures.push(message + " (fills " + fills().join(",") + ", class " + bar().className + ")"); }
+    const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+    function expect(condition, message) { if (!condition) failures.push(message + " (fills " + fills().join(",") + ", times " + timeText("left") + " / " + timeText("right") + ", class " + bar().className + ")"); }
+    const emptyBar = () => bar().classList.contains("radioMetaLiveBar-times") && bar().classList.contains("radioMetaLiveBar-gauge") &&
+        fills()[0] === "0.0%" && fills()[1] === "0.0%" && htmlRoot.getAttribute("data-radiometa-buffer-times") !== null;
 
-    events.trigger(miniPlayerOsd, "displayitemupdated", [item, Object.assign({}, item), {}]);
-    tick();
-    expect(!bar().classList.contains("radioMetaLiveBar-gauge"), "with no buffer reported the line should stay full");
+    (async () => {
+        // Drawn in the same step that shows it: empty with times before any reading.
+        events.trigger(miniPlayerOsd, "displayitemupdated", [item, Object.assign({}, item), {}]);
+        expect(emptyBar() && fills()[0] === "0.0%", "a new station should start as an empty bar with times, never the LIVE word");
+        await settle();
+        tick();
+        // The server says "classic" here; it reads as 45 s. (45 is also the
+        // default before the setting loads, so this only shows nothing breaks.)
+        expect(emptyBar() && timeText("left") === "0:00" && timeText("right") === "-0:45",
+            "with no buffer reported (loading, or only remote-controlling) the bar should be empty at 0:00 / -0:45");
 
-    fakeBuffer.enabled = true; fakeBuffer.position = 100; fakeBuffer.end = 118; // 18 s, first reading
-    tick();
-    expect(bar().classList.contains("radioMetaLiveBar-gauge"), "a reported buffer should turn the gauge on");
-    expect(fills()[0] === "100.0%" && fills()[1] === "44.4%", "the first buffer reading should fill 3/4 of the line");
+        fakeBuffer.enabled = true; fakeBuffer.position = 100; fakeBuffer.end = 118; // 18 of 45 s
+        tick();
+        expect(fills()[0] === "80.0%" && fills()[1] === "0.0%" && timeText("left") === "0:18" && timeText("right") === "-0:27", "18 s should fill 18/45 of the bar");
 
-    // A hidden tab leaves the gauge alone (nothing to draw, nothing to send).
-    documentStub.visibilityState = "hidden";
-    fakeBuffer.end = 101;
-    tick();
-    expect(fills()[0] === "100.0%" && fills()[1] === "44.4%", "a hidden tab should leave the gauge as it was");
-    documentStub.visibilityState = "visible";
+        // A hidden tab leaves the bar alone.
+        documentStub.visibilityState = "hidden";
+        fakeBuffer.end = 101;
+        tick();
+        expect(fills()[0] === "80.0%" && fills()[1] === "0.0%", "a hidden tab should leave the bar as it was");
+        documentStub.visibilityState = "visible";
 
-    fakeBuffer.end = 104; // draining to 4 s
-    tick();
-    expect(parseFloat(fills()[0]) > 30 && parseFloat(fills()[0]) < 45 && fills()[1] === "0.0%", "a draining buffer should shrink the bright part");
+        fakeBuffer.end = 104; // draining to 4 s
+        tick();
+        expect(fills()[0] === "18.0%" && fills()[1] === "0.0%", "a draining buffer should shrink the fill");
 
-    fakeBuffer.end = 100; // nothing left
-    tick();
-    expect(bar().classList.contains("radioMetaLiveBar-empty") && fills()[0] === "0.0%", "an empty buffer should leave only the track and a dim LIVE");
+        // A bar made after the bar is running (Emby rebuilt the slider area)
+        // is drawn on the next reading even though the buffer didn't change.
+        fakeBuffer.end = 160; // above the scale: full
+        tick();
+        const oldBar = bar();
+        miniPositionContainer.children.splice(miniPositionContainer.children.indexOf(oldBar), 1);
+        events.trigger(miniPlayerOsd, "displayitemupdated", [item, Object.assign({}, item), {}]);
+        tick();
+        expect(bar() !== oldBar && fills()[0] === "100.0%" && fills()[1] === "100.0%", "a re-created bar should be drawn full like the times (0:45 / -0:00)");
 
-    fakeBuffer.paused = true; fakeBuffer.end = 160; // paused: 60 s loads, but must not set the scale
-    tick();
-    fakeBuffer.paused = false; fakeBuffer.end = 118;
-    tick();
-    expect(parseFloat(fills()[1]) > 40 && parseFloat(fills()[1]) < 50, "a pause must not stretch the scale");
-    expect(!bar().classList.contains("radioMetaLiveBar-empty"), "the dim LIVE should go once audio is buffered again");
+        // The reading goes away again (for example a stall): empty, not LIVE.
+        fakeBuffer.enabled = false;
+        tick();
+        expect(emptyBar(), "a lost reading should show the empty bar, not the LIVE word");
 
-    const ordinarySong = { Id: "music-item-gauge-test", Name: "Ordinary Song", MediaType: "Audio", Type: "Audio", RunTimeTicks: 2000000000 };
-    events.trigger(miniPlayerOsd, "displayitemupdated", [ordinarySong, Object.assign({}, ordinarySong), {}]);
-    expect(!bar().classList.contains("radioMetaLiveBar-gauge") && fills()[0] === "", "a song should end the gauge");
+        // Switching stations: stop, then the next station with nothing loaded yet.
+        fakeBuffer.enabled = true; fakeBuffer.end = 130;
+        tick();
+        events.trigger({}, "playbackstop", [{ NowPlayingItem: item }]);
+        if (htmlRoot.getAttribute("data-radiometa-live") !== null) failures.push("stopping the station should hide the bar");
+        const nextStation = Object.assign({}, item, { Id: "radio-item-next-station", Name: "Next Station" });
+        fakeBuffer.enabled = false;
+        events.trigger(miniPlayerOsd, "displayitemupdated", [nextStation, Object.assign({}, nextStation), {}]);
+        expect(emptyBar(), "the next station should start empty at once, with no LIVE word in between");
 
-    if (failures.length) {
-        console.error("FAIL: buffer gauge: " + failures.join("; ") + ".");
-        process.exitCode = 1;
-        return;
-    }
-    console.log("PASS: the LIVE line stays full with no buffer report, fills 3/4 on the first reading, shrinks as the buffer drains, shows empty with a dim LIVE, ignores what loads while paused, and stops for a song.");
+        const ordinarySong = { Id: "music-item-gauge-test", Name: "Ordinary Song", MediaType: "Audio", Type: "Audio", RunTimeTicks: 2000000000 };
+        events.trigger(miniPlayerOsd, "displayitemupdated", [ordinarySong, Object.assign({}, ordinarySong), {}]);
+        expect(htmlRoot.getAttribute("data-radiometa-live") === null && htmlRoot.getAttribute("data-radiometa-buffer-times") === null, "a song should hide the bar and its times");
+
+        if (failures.length) {
+            console.error("FAIL: buffer bar: " + failures.join("; ") + ".");
+            process.exitCode = 1;
+            return;
+        }
+        console.log("PASS: the players' bar is always the buffer bar with times: empty at 0:00 / -0:45 from the first moment, with no reading, after a lost reading and straight after a station switch; it fills with the seconds buffered, a re-created bar is drawn at once, a hidden tab leaves it alone, and a song hides it.");
+    })();
 }
 function runDashboardGaugeTest() {
     // 1.3.161: the buffer gauge stays in the players. The player sends nothing
@@ -1271,8 +1303,8 @@ function runBufferTimesTest() {
         if (htmlRoot.getAttribute("data-radiometa-buffer-times") === null) failures.push("times mode should be on");
         if (!miniBar().classList.contains("radioMetaLiveBar-times") || !bigBar().classList.contains("radioMetaLiveBar-times")) failures.push("both bars should drop the LIVE word");
         if (timeText("left") !== "0:24" || timeText("right") !== "-0:21") failures.push("times should read 0:24 / -0:21, not " + timeText("left") + " / " + timeText("right"));
-        // On the 200 px test bar, 24.6/45 = 54.7% -> the fill ends at 109.3 px: first half full, second half 0%.
-        if (fills(miniBar())[0] !== "100.0%" || fills(miniBar())[1] !== "0.0%") failures.push("the fill should follow 24.6 of 45 s (fills " + fills(miniBar()).join(",") + ")");
+        // 24.6/45 = 54.7% of the bar: the first half full, 9% of the second (drawn in 0.5% steps).
+        if (fills(miniBar())[0] !== "100.0%" || fills(miniBar())[1] !== "9.0%") failures.push("the fill should follow 24.6 of 45 s (fills " + fills(miniBar()).join(",") + ")");
 
         // More than the scale: full, "0:45" and "-0:00".
         fakeBuffer.end = 160;
@@ -1284,11 +1316,12 @@ function runBufferTimesTest() {
         tick(); await settle();
         if (fills(miniBar())[0] !== "0.0%" || timeText("left") !== "0:00" || timeText("right") !== "-0:45") failures.push("with nothing buffered the bar should be empty with 0:00 / -0:45");
 
-        // Unknown: back to the classic full LIVE line, times off.
+        // Unknown (1.3.166): the empty bar with times, not the LIVE line.
         fakeBuffer.enabled = false;
         tick(); await settle();
-        if (htmlRoot.getAttribute("data-radiometa-buffer-times") !== null || miniBar().classList.contains("radioMetaLiveBar-times") || miniBar().classList.contains("radioMetaLiveBar-gauge")) {
-            failures.push("an unknown buffer should show the classic full LIVE line");
+        if (htmlRoot.getAttribute("data-radiometa-buffer-times") === null || !miniBar().classList.contains("radioMetaLiveBar-times") ||
+            fills(miniBar())[0] !== "0.0%" || timeText("left") !== "0:00" || timeText("right") !== "-0:45") {
+            failures.push("an unknown buffer should show the empty bar with 0:00 / -0:45");
         }
 
         // A song ends it all.
@@ -1303,6 +1336,6 @@ function runBufferTimesTest() {
             process.exitCode = 1;
             return;
         }
-        console.log("PASS: the 45 s bar with times fills with the seconds buffered (0:24 / -0:21), is full above the scale, empty at 0:00, falls back to the classic LIVE line when the buffer is unknown, and stops for a song.");
+        console.log("PASS: the 45 s bar with times fills with the seconds buffered (0:24 / -0:21), is full above the scale, empty at 0:00, stays an empty bar with times when the buffer is unknown, and stops for a song.");
     })();
 }

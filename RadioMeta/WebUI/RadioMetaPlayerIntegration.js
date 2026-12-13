@@ -1,7 +1,7 @@
 /* AMD resource loaded through Emby's plugin-resource URL helper and module loader. */
 define([], function () {
 /*
- * Radio Meta 1.3.165 DLL-embedded Emby player integration.
+ * Radio Meta 1.3.166 DLL-embedded Emby player integration.
  *
  * This integration does not patch Emby's nowplayingbar.js or any other player
  * module. The plugin DLL adds one reversible inline bootstrap to the Emby
@@ -28,8 +28,8 @@ define([], function () {
 (function () {
     "use strict";
 
-    var GLOBAL_KEY = "__radioMetaPlayerIntegration1365";
-    var SCRIPT_VERSION = "1.3.165";
+    var GLOBAL_KEY = "__radioMetaPlayerIntegration1366";
+    var SCRIPT_VERSION = "1.3.166";
     if (window[GLOBAL_KEY]) return;
 
     var state = {
@@ -82,8 +82,8 @@ define([], function () {
 
     function log(message, detail) {
         try {
-            if (detail === undefined) console.info("Radio Meta 1.3.165: " + message);
-            else console.info("Radio Meta 1.3.165: " + message, detail);
+            if (detail === undefined) console.info("Radio Meta 1.3.166: " + message);
+            else console.info("Radio Meta 1.3.166: " + message, detail);
         } catch (_) { }
     }
 
@@ -91,7 +91,7 @@ define([], function () {
         var text = String(error && error.message ? error.message : error || "Unknown error");
         if (text === state.lastError) return;
         state.lastError = text;
-        console.warn("Radio Meta 1.3.165: " + message + " (" + text.slice(0, 180) + ")");
+        console.warn("Radio Meta 1.3.166: " + message + " (" + text.slice(0, 180) + ")");
     }
 
     function moduleDefault(moduleValue) {
@@ -419,14 +419,19 @@ define([], function () {
         parent.appendChild(style);
     }
 
-    function createLiveBar(size) {
+    // forPlayer (1.3.166): the players' bar is always the buffer bar with
+    // times, so it is created as an empty one (no LIVE word for a moment
+    // before the first buffer reading). The Dashboard card keeps the LIVE line.
+    function createLiveBar(size, forPlayer) {
         var bar = document.createElement("div");
-        bar.className = "radioMetaLiveBar radioMetaLiveBar-" + size;
+        bar.className = "radioMetaLiveBar radioMetaLiveBar-" + size +
+            (forPlayer ? " radioMetaLiveBar-times radioMetaLiveBar-gauge radioMetaLiveBar-empty" : "");
         bar.setAttribute("aria-hidden", "true");
         ["radioMetaLiveBar-line", "radioMetaLiveBar-text", "radioMetaLiveBar-line"].forEach(function (part) {
             var element = document.createElement("span");
             element.className = part;
             if (part === "radioMetaLiveBar-text") element.textContent = "LIVE";
+            else if (forPlayer && element.style && element.style.setProperty) element.style.setProperty("--radiometa-fill", "0.0%");
             bar.appendChild(element);
         });
         return bar;
@@ -439,7 +444,10 @@ define([], function () {
             Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function (container) {
                 if (size === "large") ensureBufferTimes(container);
                 if (!container || !container.querySelector || container.querySelector(".radioMetaLiveBar")) return;
-                container.appendChild(createLiveBar(size));
+                container.appendChild(createLiveBar(size, true));
+                // A new bar starts empty: draw it on the next reading even if
+                // the buffer hasn't changed.
+                bufferGauge.lastFraction = undefined;
             });
         });
     }
@@ -453,15 +461,16 @@ define([], function () {
             var element = document.createElement("div");
             element.className = "radioMetaBufferTime radioMetaBufferTime-" + side + " secondaryText";
             element.setAttribute("aria-hidden", "true");
+            element.textContent = side === "left" ? formatBufferTime(0) : "-" + formatBufferTime(bufferBar.scale);
             row.appendChild(element);
         });
     }
 
-    // ---- Buffer bar setting (1.3.164) -------------------------------------
-    // "classic" = the LIVE gauge (1.3.158); a number = "bar with times" on that
-    // fixed scale in seconds. Read from Radio Meta's settings (at most once a
-    // minute, while a station plays); classic until it has been read, 45 s if
-    // it can't be read.
+    // ---- Buffer bar setting (1.3.164; 1.3.166) -----------------------------
+    // The scale in seconds of the players' bar with times. Read from Radio
+    // Meta's settings (at most once a minute, while a station plays); 45 s
+    // until it has been read, if it can't be read, and for the removed
+    // "classic" choice (1.3.166: the players always show the bar with times).
     var BUFFER_BAR_SCALES = { "30": 30, "45": 45, "60": 60, "120": 120 };
     var bufferBar = { scale: 45, loadedAt: 0, loading: false };
 
@@ -474,7 +483,7 @@ define([], function () {
             return api.getJSON(api.getUrl("RadioMeta/PlayerSettings"));
         }).then(function (data) {
             var value = String((data && (data.BufferBar || data.bufferBar)) || "").toLowerCase();
-            bufferBar.scale = value === "classic" ? null : (BUFFER_BAR_SCALES[value] || 45);
+            bufferBar.scale = BUFFER_BAR_SCALES[value] || 45;
             bufferBar.loadedAt = Date.now();
         }).catch(function () {
             bufferBar.loadedAt = Date.now();
@@ -487,7 +496,7 @@ define([], function () {
         return minutes + ":" + (rest < 10 ? "0" : "") + rest;
     }
 
-    // Times on (with the left and right text) or off (classic, or buffer unknown).
+    // Times on (with the left and right text) or off (no live station playing).
     function setBufferTimes(on, left, right) {
         var root = document.documentElement;
         if (!root || !root.setAttribute) return;
@@ -569,56 +578,54 @@ define([], function () {
             ensureLiveBarStyle();
             ensureLiveBars();
             if (root.getAttribute(LIVE_ATTRIBUTE) !== "true") root.setAttribute(LIVE_ATTRIBUTE, "true");
-            startBufferGauge(item && item.Id);
+            startBufferGauge();
         } else {
             if (root.getAttribute(LIVE_ATTRIBUTE) !== null) root.removeAttribute(LIVE_ATTRIBUTE);
             stopBufferGauge();
         }
     }
 
-    // ---- Buffer gauge on the players' LIVE line (1.3.158) -----------------
-    // While a live station plays, the LIVE line in the mini-player and big
-    // player shows how much audio Emby's web player has loaded ahead of what
-    // is heard. The scale adapts to the stream: a full line is a third more
-    // than the most buffer seen in this play, so a normal buffer sits around
-    // 3/4, jumps forward when the stream delivers, and shrinks when it stalls.
-    // Empty leaves only the track and a dimmer LIVE. If the player reports no
-    // buffer, the line stays full as before. Display only; nothing is sent
-    // (1.3.159 also reported it for the Dashboard card; removed in 1.3.161).
+    // ---- Buffer bar in the players (1.3.158; times only since 1.3.166) ----
+    // While a live station plays, the bar in the mini-player and big player
+    // fills with the seconds of audio Emby's web player has loaded ahead of
+    // what is heard, on the fixed scale from the setting, with the buffered
+    // time and the room left in the big player. It is a buffer line: with no
+    // buffer (tuning in, switching stations, a stream that doesn't start, or
+    // this browser only remote-controlling another device) it is empty at
+    // 0:00. The LIVE word and the adaptive gauge were removed in 1.3.166.
+    // Display only; nothing is sent (the Dashboard card keeps its LIVE line).
     var BUFFER_GAUGE_INTERVAL_MS = 250;
-    var BUFFER_GAUGE_MIN_SCALE_SECONDS = 2;
-    // The largest buffer slowly fades (to about 60% a minute) so one burst, such
-    // as the stream's opening, doesn't flatten the gauge for the rest of the play.
-    var BUFFER_GAUGE_MAX_DECAY = 0.998;
-    var bufferGauge = { timer: null, itemId: null, maxSeconds: 0, lastFraction: undefined };
+    var bufferGauge = { timer: null, lastFraction: undefined };
 
-    function startBufferGauge(itemId) {
+    function startBufferGauge() {
         loadBufferBarSetting();
-        var key = itemId == null ? "" : String(itemId);
-        if (bufferGauge.itemId !== key) {
-            bufferGauge.itemId = key;
-            bufferGauge.maxSeconds = 0;
-        }
+        // Drawn at once, in the same step that shows the bar, so nothing
+        // older shows before the first reading.
+        try { updateBufferGauge(); }
+        catch (error) { warn("could not update the buffer bar", error); }
         if (bufferGauge.timer || !window.setInterval) return;
         bufferGauge.timer = window.setInterval(function () {
             try { updateBufferGauge(); }
-            catch (error) { warn("could not update the LIVE buffer gauge", error); stopBufferGauge(); }
+            // Only the updates stop; the bar and its times stay as drawn.
+            catch (error) { warn("could not update the buffer bar", error); stopBufferTimer(); }
         }, BUFFER_GAUGE_INTERVAL_MS);
     }
 
-    function stopBufferGauge() {
+    // The bars are hidden with the page's live mark; they are left as an
+    // empty bar so the next station starts from empty.
+    function stopBufferTimer() {
         if (bufferGauge.timer && window.clearInterval) window.clearInterval(bufferGauge.timer);
         bufferGauge.timer = null;
-        bufferGauge.itemId = null;
-        bufferGauge.maxSeconds = 0;
+    }
+
+    function stopBufferGauge() {
+        stopBufferTimer();
         bufferGauge.lastFraction = undefined;
-        bufferGauge.times = false;
-        setBufferGaugeDisplay(null);
+        setBufferGaugeDisplay(0);
         setBufferTimes(false);
     }
 
     // Seconds loaded ahead of the playing position, or null when unknown.
-    // Also reports whether playback is paused (a paused stream keeps loading).
     function readBufferedSeconds() {
         var modules = state.modules;
         var playbackManager = modules && modules.playbackManager;
@@ -645,47 +652,25 @@ define([], function () {
         return 0;
     }
 
-    function isPlaybackPaused() {
-        var modules = state.modules;
-        var playbackManager = modules && modules.playbackManager;
-        var player = modules && modules.currentPlayer && modules.currentPlayer.get && modules.currentPlayer.get();
-        try { return !!(player && playbackManager && typeof playbackManager.paused === "function" && playbackManager.paused(player)); }
-        catch (error) { return false; }
-    }
-
     function updateBufferGauge() {
         if (document.visibilityState === "hidden") return;
         loadBufferBarSetting();
+        // No reading (nothing loaded yet, or not this browser's player): no buffer.
         var seconds = readBufferedSeconds();
-        // Unknown: the classic full LIVE line, so a missing number doesn't look empty.
-        if (seconds == null) { bufferGauge.times = false; setBufferTimes(false); showBufferFraction(null); return; }
-        // While paused the stream keeps loading; that doesn't set the scale.
-        if (!isPlaybackPaused()) {
-            bufferGauge.maxSeconds = Math.max(seconds, bufferGauge.maxSeconds * BUFFER_GAUGE_MAX_DECAY);
-        }
-        var fixedScale = bufferBar.loadedAt ? bufferBar.scale : null;
-        if (fixedScale) {
-            // Bar with times: fill = min(seconds, scale) / scale; left = whole
-            // seconds of that, right = minus the room left.
-            var shown = Math.min(seconds, fixedScale);
-            var left = Math.floor(shown);
-            bufferGauge.times = true;
-            setBufferTimes(true, left, fixedScale - left);
-            showBufferFraction(shown / fixedScale);
-            return;
-        }
-        bufferGauge.times = false;
-        setBufferTimes(false);
-        var scale = Math.max(BUFFER_GAUGE_MIN_SCALE_SECONDS, bufferGauge.maxSeconds * 4 / 3);
-        showBufferFraction(Math.min(1, seconds / scale));
+        if (seconds == null) seconds = 0;
+        var scale = bufferBar.scale || 45;
+        // fill = min(seconds, scale) / scale; left = whole seconds of that,
+        // right = minus the room left.
+        var shown = Math.min(seconds, scale);
+        var left = Math.floor(shown);
+        setBufferTimes(true, left, scale - left);
+        showBufferFraction(shown / scale);
     }
 
     // Skips the page work when nothing changed visibly (0.5% steps).
     function showBufferFraction(fraction) {
-        var rounded = fraction == null ? null : Math.round(fraction * 200) / 200;
-        var timesChanged = bufferGauge.lastTimes !== !!bufferGauge.times;
-        bufferGauge.lastTimes = !!bufferGauge.times;
-        if (rounded === bufferGauge.lastFraction && !timesChanged && !document.querySelector(
+        var rounded = Math.round(fraction * 200) / 200;
+        if (rounded === bufferGauge.lastFraction && !document.querySelector(
             ".nowPlayingBarPositionContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge), .videoOsdPositionSliderContainer .radioMetaLiveBar:not(.radioMetaLiveBar-gauge)")) {
             return;
         }
@@ -693,35 +678,30 @@ define([], function () {
         setBufferGaugeDisplay(rounded);
     }
 
-    // fraction 0..1 of the whole line, or null for "no gauge" (full line).
+    // fraction 0..1 of the whole line.
     function setBufferGaugeDisplay(fraction) {
         if (!document.querySelectorAll) return;
         var selector = ".nowPlayingBarPositionContainer .radioMetaLiveBar, .videoOsdPositionSliderContainer .radioMetaLiveBar";
         Array.prototype.slice.call(document.querySelectorAll(selector)).forEach(function (bar) {
-            // Times mode only with a known buffer; otherwise the classic LIVE look.
-            // Switched before drawing: it changes the widths of the line halves.
-            bar.classList.toggle("radioMetaLiveBar-times", fraction != null && !!bufferGauge.times);
+            // Before drawing: the times look changes the widths of the line halves.
+            bar.classList.add("radioMetaLiveBar-times");
             applyGaugeToBar(bar, fraction);
         });
     }
 
+    // In the times look the word is hidden and there is no gap, so the two
+    // line halves are each exactly half the bar: no measuring needed, and a
+    // bar that is hidden right now (big player closed) is still drawn right.
     function applyGaugeToBar(bar, fraction) {
         var lines = bar.querySelectorAll ? Array.prototype.slice.call(bar.querySelectorAll(".radioMetaLiveBar-line")) : [];
-        if (fraction == null || lines.length !== 2 || !bar.getBoundingClientRect) {
-            bar.classList.remove("radioMetaLiveBar-gauge", "radioMetaLiveBar-empty");
-            lines.forEach(function (line) { line.style.removeProperty("--radiometa-fill"); });
-            return;
-        }
-        var box = bar.getBoundingClientRect();
-        if (!(box.width > 0)) return;
-        var fillEnd = box.left + fraction * box.width;
-        lines.forEach(function (line) {
-            var r = line.getBoundingClientRect();
-            var part = r.width > 0 ? (fillEnd - r.left) / r.width : 0;
-            line.style.setProperty("--radiometa-fill", (Math.max(0, Math.min(1, part)) * 100).toFixed(1) + "%");
+        if (lines.length !== 2) return;
+        var f = Math.max(0, Math.min(1, Number(fraction) || 0));
+        [Math.min(1, f * 2), Math.max(0, f * 2 - 1)].forEach(function (part, index) {
+            var value = (part * 100).toFixed(1) + "%";
+            if (lines[index].style.getPropertyValue("--radiometa-fill") !== value) lines[index].style.setProperty("--radiometa-fill", value);
         });
         bar.classList.add("radioMetaLiveBar-gauge");
-        bar.classList.toggle("radioMetaLiveBar-empty", fraction <= 0);
+        bar.classList.toggle("radioMetaLiveBar-empty", f <= 0);
     }
 
     function syncLargePlayerStationSlot(container, track, marker) {
@@ -1899,5 +1879,5 @@ define([], function () {
     }, 500);
 }());
 
-    return { version: "1.3.165" };
+    return { version: "1.3.166" };
 });

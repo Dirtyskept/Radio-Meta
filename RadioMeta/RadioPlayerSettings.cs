@@ -7,7 +7,7 @@ namespace RadioMeta;
 /// <summary>Settings the web player script reads (1.3.164).</summary>
 public sealed class RadioPlayerSettingsResponse
 {
-    /// <summary>"classic" (the LIVE gauge) or "30", "45", "60", "120" (bar with times, scale in seconds).</summary>
+    /// <summary>"30", "45", "60" or "120": the scale in seconds of the players' bar with times.</summary>
     public string BufferBar { get; set; } = PluginConfiguration.DefaultBufferBar;
 }
 

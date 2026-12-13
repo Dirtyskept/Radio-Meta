@@ -58,11 +58,19 @@ public sealed class RadioPathSettingsService : IService, IRequiresRequest
             };
         }
 
+        // An older Dashboard still in the browser cache may send the removed
+        // "classic" choice (1.3.166): saved as the default, 45 seconds.
+        if (request.BufferBar is not null &&
+            string.Equals(request.BufferBar.Trim(), PluginConfiguration.LegacyClassicBufferBar, StringComparison.OrdinalIgnoreCase))
+        {
+            request.BufferBar = PluginConfiguration.DefaultBufferBar;
+        }
+
         if (request.BufferBar is not null && !PluginConfiguration.IsBufferBarChoice(request.BufferBar))
         {
             return new RadioPathSettingsResponse
             {
-                Error = "Buffer bar must be Classic, 30, 45, 60 or 120 seconds."
+                Error = "Buffer bar must be 30, 45, 60 or 120 seconds."
             };
         }
 

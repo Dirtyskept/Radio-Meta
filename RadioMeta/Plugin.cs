@@ -111,10 +111,12 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public const double MaxStationLevelTargetLufs = -6;
     public double StationLevelTargetLufs { get; set; } = DefaultStationLevelTargetLufs;
 
-    // Web players' buffer bar (1.3.164): "classic" (LIVE gauge) or the scale in
-    // seconds for the bar with times.
+    // Web players' buffer bar (1.3.164): the scale in seconds of the bar with
+    // times. "classic" (the LIVE gauge) was removed in 1.3.166; a saved
+    // "classic" reads as the default, 45.
     public const string DefaultBufferBar = "45";
-    public static readonly string[] BufferBarChoices = { "classic", "30", "45", "60", "120" };
+    public const string LegacyClassicBufferBar = "classic";
+    public static readonly string[] BufferBarChoices = { "30", "45", "60", "120" };
     public string BufferBar { get; set; } = DefaultBufferBar;
 
     public static bool IsBufferBarChoice(string? value) =>

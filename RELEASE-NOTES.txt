@@ -1,4 +1,13 @@
-Radio Meta v1.3.165 Mainline Source
+Radio Meta v1.3.166 Mainline Source
+
+The web players always show the buffer bar with times. The lettered LIVE line
+is gone from Emby's web big player and mini-player: while a live station plays
+they show the buffer bar, and when nothing is buffered (tuning in, switching
+stations, a stream that doesn't start, or this browser only remote-controlling
+another device) the bar is empty at 0:00 instead of falling back to LIVE. The
+"Classic" choice is removed from "Buffer bar in the web players"; a saved
+Classic setting now reads as 45 s (the default). The Dashboard's Now Playing
+card keeps its plain LIVE line. Everything in v1.3.165 is retained:
 
 Per-second song-change delay. In "Station and device settings" the delay for
 song changes is now an Emby number field: any whole number of seconds from 0

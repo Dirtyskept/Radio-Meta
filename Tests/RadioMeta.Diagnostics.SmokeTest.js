@@ -1,5 +1,5 @@
 /*
- * Static regression checks for Radio Meta 1.3.165 diagnostic versioning and
+ * Static regression checks for Radio Meta 1.3.166 diagnostic versioning and
  * local Emby session selection. Run: node .\Tests\RadioMeta.Diagnostics.SmokeTest.js
  */
 "use strict";
@@ -19,9 +19,17 @@ const service = fs.readFileSync(servicePath, "utf8");
 const project = fs.readFileSync(projectPath, "utf8");
 const integrationClass = fs.readFileSync(integrationClassPath, "utf8");
 
-assert(shell.includes("__radioMetaDashboardControllerInfo_v1365"), "Dashboard version marker should be 1.3.165");
-assert(shell.includes("version: '1.3.165'"), "Dashboard controller should report 1.3.165");
-assert(project.includes("<Version>1.3.165</Version>"), "Plugin project version should be 1.3.165");
+assert(shell.includes("__radioMetaDashboardControllerInfo_v1366"), "Dashboard version marker should be 1.3.166");
+assert(shell.includes("version: '1.3.166'"), "Dashboard controller should report 1.3.166");
+assert(project.includes("<Version>1.3.166</Version>"), "Plugin project version should be 1.3.166");
+// The runner must look for this version's names (1.3.166 review: they were left at 1365).
+const playerScript = fs.readFileSync(path.join(__dirname, "..", "RadioMeta", "WebUI", "RadioMetaPlayerIntegration.js"), "utf8");
+const shellMarker = (shell.match(/__radioMetaDashboardControllerInfo_v\d+/) || [])[0];
+const playerKey = (playerScript.match(/GLOBAL_KEY = "(__radioMetaPlayerIntegration\d+)"/) || [])[1];
+assert(shellMarker && runner.includes(shellMarker), "Diagnostics should read the Dashboard marker " + shellMarker);
+assert(playerKey && runner.split(playerKey).length - 1 >= 2, "Diagnostics should read the player script as " + playerKey);
+assert(!/__radioMetaDashboardControllerInfo_v\d+/.test(runner.split(shellMarker).join("")), "Diagnostics must not read an older Dashboard marker");
+assert(!/__radioMetaPlayerIntegration\d+/.test(runner.split(playerKey).join("")), "Diagnostics must not read an older player script name");
 assert(runner.includes("/^1\\.3\\./.test(pluginVersion)"), "Diagnostics should accept the 1.3 mainline");
 assert(!runner.includes("experiment remains unverified"), "Obsolete unverified experiment wording must be removed");
 assert(runner.includes("localRadioSessionCandidates = activeRadioSessions.filter"), "Local session selection must consider Radio Meta-bearing rows");
@@ -43,7 +51,7 @@ const activeSession = { DeviceId: "firefox-device", NowPlayingItem: stationItem 
 const activeEntry = { session: activeSession, item: stationItem, song: "Test Song", artist: "Test Artist", station: "Test Station" };
 const value = (object, pascal, camel) => object ? (object[pascal] !== undefined ? object[pascal] : (object[camel] !== undefined ? object[camel] : "")) : "";
 const fakeWindow = {
-    __radioMetaPlayerIntegration1365: {
+    __radioMetaPlayerIntegration1366: {
         modules: {
             currentPlayer: { get: () => ({ isLocalPlayer: true }) },
             playbackManager: { currentItem: () => ({ Id: "strm-station-id" }) }
