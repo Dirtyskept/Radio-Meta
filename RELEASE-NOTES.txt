@@ -4,7 +4,6 @@ Radio Meta v1.3.168 Mainline Source
 loudness levels" (the other list Embience fills in). Nothing else changed.
 Everything in v1.3.167 is retained:
 
-
 Shared learned break sounds. Apps with Duck ad breaks (Embience) can keep the
 break sounds they learn in Radio Meta, so one person teaches a station and
 every user's app uses it. Each sound is the app's fingerprint (prints and
@@ -17,7 +16,7 @@ wins. Any signed-in user can read and add (for a station they can see);
 only a sound's maker or an administrator can move its markers or delete it.
 Deleted sounds stay as markers for 90 days so every app removes them too.
 Only live stations are accepted (as Embience counts them), and a user sees
-only stations they can play. "Learned break sounds" list: stations
+only stations they can play. Metadata Rules tab, "Learned break sounds": stations
 with their sounds and who taught them; delete a station's sounds, one
 user's, or single sounds. Routes:
 GET /RadioMeta/LearnedSounds, GET /RadioMeta/LearnedSounds/Station,
