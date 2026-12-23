@@ -1,8 +1,8 @@
 define([], function () {
     'use strict';
 
-    window.__radioMetaDashboardControllerInfo_v1366 = {
-        version: '1.3.166',
+    window.__radioMetaDashboardControllerInfo_v1367 = {
+        version: '1.3.167',
         initialized: true,
         sourceMode: 'bundled-source-sections',
         sections: [
@@ -2165,6 +2165,188 @@ define([], function () {
                 .finally(function () { stationLevelsRequestInProgress = false; });
         }
 
+        // ---- Learned break sounds (1.3.167) ------------------------------
+        // Shared by every user (taught in Embience). Admins delete a station's,
+        // one user's, or single sounds here.
+        var learnedSoundsRequestInProgress = false;
+        var learnedSoundsOpenStation = '';
+
+        function learnedKindName(kind) {
+            switch (kind) {
+                case 'start': return 'Break start';
+                case 'end': return 'Break end';
+                case 'notBreak': return 'Not a break';
+                case 'notEnd': return 'Not the end';
+                default: return kind || '';
+            }
+        }
+
+        function makeLearnedDeleteButton(label, attributes) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'radio-learned-delete';
+            makeRadioMetaIconButton(button, 'delete');
+            button.title = label;
+            button.setAttribute('aria-label', label);
+            Object.keys(attributes).forEach(function (key) { button.setAttribute(key, attributes[key]); });
+            return button;
+        }
+
+        function renderLearnedSounds(data) {
+            var container = radioMetaById('radioLearnedSounds');
+            var status = radioMetaById('radioLearnedSoundsStatus');
+            if (!container || !status) return;
+            container.replaceChildren();
+            var stations = (getValue(data, 'Stations', 'stations') || []).filter(function (station) {
+                return Number(getValue(station, 'Count', 'count')) > 0;
+            });
+            if (!stations.length) {
+                status.textContent = 'No learned break sounds yet.';
+                return;
+            }
+            var total = stations.reduce(function (sum, station) { return sum + Number(getValue(station, 'Count', 'count') || 0); }, 0);
+            status.textContent = total + ' sound(s) on ' + stations.length + ' station(s).';
+            stations.forEach(function (station) {
+                var stationId = String(getValue(station, 'StationId', 'stationId') || '');
+                var name = String(getValue(station, 'StationName', 'stationName') || '') || ('Item ' + stationId);
+                var users = getValue(station, 'Users', 'users') || [];
+                var row = document.createElement('div');
+                row.className = 'listItem listItem-border radio-learned-station';
+                var details = document.createElement('div');
+                details.className = 'listItemBody two-line';
+                addText(details, 'listItemBodyText', name);
+                addText(details, 'listItemBodyText listItemBodyText-secondary secondaryText',
+                    getValue(station, 'Count', 'count') + ' sound(s) · ' + users.map(function (user) {
+                        return (getValue(user, 'Name', 'name') || 'Unknown user') + ' ' + getValue(user, 'Count', 'count');
+                    }).join(' · '));
+                row.appendChild(details);
+                var show = document.createElement('button');
+                show.type = 'button';
+                show.className = 'radio-learned-show';
+                makeRadioMetaIconButton(show, learnedSoundsOpenStation === stationId ? 'expand_less' : 'expand_more');
+                show.title = learnedSoundsOpenStation === stationId ? 'Hide sounds' : 'Show sounds';
+                show.setAttribute('aria-label', show.title + ' of ' + name);
+                show.setAttribute('data-learned-show', stationId);
+                row.appendChild(show);
+                row.appendChild(makeLearnedDeleteButton('Delete all sounds of ' + name, {
+                    'data-learned-delete-station': stationId, 'data-learned-name': name }));
+                container.appendChild(row);
+                users.forEach(function (user) {
+                    var userRow = document.createElement('div');
+                    userRow.className = 'listItem radio-learned-user';
+                    userRow.style.paddingLeft = '2em';
+                    var userName = String(getValue(user, 'Name', 'name') || 'Unknown user');
+                    var body = document.createElement('div');
+                    body.className = 'listItemBody';
+                    addText(body, 'listItemBodyText secondaryText', userName + ': ' + getValue(user, 'Count', 'count') + ' sound(s)');
+                    userRow.appendChild(body);
+                    userRow.appendChild(makeLearnedDeleteButton('Delete ' + userName + "'s sounds on " + name, {
+                        'data-learned-delete-station': stationId, 'data-learned-delete-user': String(getValue(user, 'UserId', 'userId') || ''),
+                        'data-learned-name': name, 'data-learned-user-name': userName }));
+                    container.appendChild(userRow);
+                });
+                if (learnedSoundsOpenStation === stationId) {
+                    var list = document.createElement('div');
+                    list.className = 'radio-learned-sounds';
+                    list.setAttribute('data-learned-sounds-of', stationId);
+                    addText(list, 'fieldDescription', 'Loading sounds...');
+                    container.appendChild(list);
+                    loadLearnedStation(stationId, list);
+                }
+            });
+        }
+
+        function loadLearnedStation(stationId, list) {
+            ApiClient.getJSON(ApiClient.getUrl('RadioMeta/LearnedSounds/Station', { StationId: stationId }))
+                .then(function (data) {
+                    var error = getValue(data, 'Error', 'error');
+                    if (error) throw new Error(error);
+                    list.replaceChildren();
+                    var sounds = (getValue(data, 'Sounds', 'sounds') || []).filter(function (sound) { return !getValue(sound, 'Deleted', 'deleted'); });
+                    sounds.sort(function (a, b) { return String(getValue(b, 'LearnedAt', 'learnedAt')).localeCompare(String(getValue(a, 'LearnedAt', 'learnedAt'))); });
+                    sounds.forEach(function (sound) {
+                        var soundRow = document.createElement('div');
+                        soundRow.className = 'listItem radio-learned-sound';
+                        soundRow.style.paddingLeft = '3em';
+                        var body = document.createElement('div');
+                        body.className = 'listItemBody';
+                        var learnedAt = new Date(getValue(sound, 'LearnedAt', 'learnedAt'));
+                        var parts = [learnedKindName(getValue(sound, 'Kind', 'kind'))];
+                        if (!isNaN(learnedAt.getTime())) parts.push(learnedAt.toLocaleString());
+                        parts.push('by ' + (getValue(sound, 'CreatedByName', 'createdByName') || 'unknown'));
+                        if (getValue(sound, 'Edited', 'edited')) parts.push('edited');
+                        var sightings = Number(getValue(sound, 'Sightings', 'sightings') || 1);
+                        if (sightings > 1) parts.push('taught ' + sightings + ' times');
+                        addText(body, 'listItemBodyText secondaryText', parts.join(' · '));
+                        soundRow.appendChild(body);
+                        soundRow.appendChild(makeLearnedDeleteButton('Delete this sound', {
+                            'data-learned-delete-sound': String(getValue(sound, 'Id', 'id') || ''),
+                            'data-learned-delete-station': stationId }));
+                        list.appendChild(soundRow);
+                    });
+                    if (!sounds.length) addText(list, 'fieldDescription', 'No sounds.');
+                })
+                .catch(function (error) {
+                    list.replaceChildren();
+                    addText(list, 'fieldDescription', 'Unable to load the sounds: ' + (error && error.message ? error.message : String(error)));
+                });
+        }
+
+        function loadLearnedSounds() {
+            var status = radioMetaById('radioLearnedSoundsStatus');
+            if (!status || learnedSoundsRequestInProgress) return;
+            learnedSoundsRequestInProgress = true;
+            ApiClient.getJSON(ApiClient.getUrl('RadioMeta/LearnedSounds'))
+                .then(function (data) {
+                    var error = getValue(data, 'Error', 'error');
+                    if (error) throw new Error(error);
+                    renderLearnedSounds(data);
+                })
+                .catch(function (error) {
+                    status.textContent = 'Unable to load learned break sounds: ' + (error && error.message ? error.message : String(error));
+                    console.error('Radio Meta learned sounds load:', error);
+                })
+                .finally(function () { learnedSoundsRequestInProgress = false; });
+        }
+
+        function toggleLearnedStation(stationId) {
+            learnedSoundsOpenStation = learnedSoundsOpenStation === stationId ? '' : stationId;
+            loadLearnedSounds();
+        }
+
+        function deleteLearnedSounds(button) {
+            var status = radioMetaById('radioLearnedSoundsStatus');
+            if (!status) return;
+            var stationId = button.getAttribute('data-learned-delete-station') || '';
+            var soundId = button.getAttribute('data-learned-delete-sound') || '';
+            var userId = button.getAttribute('data-learned-delete-user') || '';
+            var name = button.getAttribute('data-learned-name') || stationId;
+            var question = soundId ? 'Delete this learned sound?'
+                : userId ? 'Delete ' + (button.getAttribute('data-learned-user-name') || 'this user') + '\'s learned sounds on "' + name + '"?'
+                : 'Delete all learned sounds of "' + name + '"?';
+            radioMetaConfirm(question + ' Every app removes them the next time it syncs.').then(function (confirmed) {
+                if (!confirmed) return;
+                view.querySelectorAll('.radio-learned-delete').forEach(function (other) { other.disabled = true; });
+                status.textContent = 'Deleting...';
+                ApiClient.ajax({
+                    type: 'POST',
+                    url: ApiClient.getUrl('RadioMeta/LearnedSounds/Delete'),
+                    data: JSON.stringify({ StationId: stationId, SoundIds: soundId ? [soundId] : [], UserId: userId }),
+                    contentType: 'application/json',
+                    dataType: 'json'
+                }).then(radioMetaReadJson).then(function (data) {
+                    var error = getValue(data, 'Error', 'error');
+                    if (error) throw new Error(error);
+                    loadLearnedSounds();
+                }).catch(function (error) {
+                    status.textContent = 'Unable to delete: ' + (error && error.message ? error.message : String(error));
+                    console.error('Radio Meta learned sounds delete:', error);
+                }).finally(function () {
+                    view.querySelectorAll('.radio-learned-delete').forEach(function (other) { other.disabled = false; });
+                });
+            });
+        }
+
         function resetStationLevel(itemId, name) {
             var status = radioMetaById('radioStationLevelsStatus');
             if (!status || !itemId || stationLevelResetInProgress) return;
@@ -2568,6 +2750,18 @@ define([], function () {
                 return;
             }
 
+            var learnedShow = target.closest('button[data-learned-show]');
+            if (learnedShow) {
+                toggleLearnedStation(learnedShow.getAttribute('data-learned-show'));
+                return;
+            }
+
+            var learnedDelete = target.closest('button.radio-learned-delete');
+            if (learnedDelete) {
+                deleteLearnedSounds(learnedDelete);
+                return;
+            }
+
             var stationLevelReset = target.closest('button[data-station-level-reset]');
             if (stationLevelReset) {
                 resetStationLevel(stationLevelReset.getAttribute('data-station-level-reset'), stationLevelReset.getAttribute('data-station-level-name'));
@@ -2746,6 +2940,7 @@ define([], function () {
             loadTitleCleanupRules();
             loadTitleCorrections();
             loadStationLevels();
+            loadLearnedSounds();
             loadPathSettings();
 
             if (refreshTimer === null) {
@@ -3309,7 +3504,7 @@ define([], function () {
 
             var checks = [];
             var startedAt = new Date();
-            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1366;
+            var dashboardControllerInfo = window.__radioMetaDashboardControllerInfo_v1367;
             diagnosticAddCheck(checks,
                 dashboardControllerInfo && dashboardControllerInfo.initialized === true ? 'PASS' : 'WARN',
                 'Dashboard controller bundle',
@@ -3417,7 +3612,7 @@ define([], function () {
 
                 var localPlayerItemId = '';
                 try {
-                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1366;
+                    var bridgeForSessionMatch = window.__radioMetaPlayerIntegration1367;
                     var bridgePlayer = bridgeForSessionMatch && bridgeForSessionMatch.modules &&
                         bridgeForSessionMatch.modules.currentPlayer && bridgeForSessionMatch.modules.currentPlayer.get();
                     var bridgeItem = bridgePlayer && bridgeForSessionMatch.modules.playbackManager &&
@@ -3629,7 +3824,7 @@ define([], function () {
                     var bridgeLookupWindow = window;
                     for (var bridgeLookupDepth = 0; bridgeLookupDepth < 5; bridgeLookupDepth++) {
                         try {
-                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1366 || null;
+                            browserPlayerBridge = bridgeLookupWindow.__radioMetaPlayerIntegration1367 || null;
                             if (browserPlayerBridge || !bridgeLookupWindow.parent || bridgeLookupWindow.parent === bridgeLookupWindow) break;
                             bridgeLookupWindow = bridgeLookupWindow.parent;
                         } catch (_) {

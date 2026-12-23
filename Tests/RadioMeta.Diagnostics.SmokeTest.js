@@ -1,5 +1,5 @@
 /*
- * Static regression checks for Radio Meta 1.3.166 diagnostic versioning and
+ * Static regression checks for Radio Meta 1.3.167 diagnostic versioning and
  * local Emby session selection. Run: node .\Tests\RadioMeta.Diagnostics.SmokeTest.js
  */
 "use strict";
@@ -19,9 +19,9 @@ const service = fs.readFileSync(servicePath, "utf8");
 const project = fs.readFileSync(projectPath, "utf8");
 const integrationClass = fs.readFileSync(integrationClassPath, "utf8");
 
-assert(shell.includes("__radioMetaDashboardControllerInfo_v1366"), "Dashboard version marker should be 1.3.166");
-assert(shell.includes("version: '1.3.166'"), "Dashboard controller should report 1.3.166");
-assert(project.includes("<Version>1.3.166</Version>"), "Plugin project version should be 1.3.166");
+assert(shell.includes("__radioMetaDashboardControllerInfo_v1367"), "Dashboard version marker should be 1.3.167");
+assert(shell.includes("version: '1.3.167'"), "Dashboard controller should report 1.3.167");
+assert(project.includes("<Version>1.3.167</Version>"), "Plugin project version should be 1.3.167");
 // The runner must look for this version's names (1.3.166 review: they were left at 1365).
 const playerScript = fs.readFileSync(path.join(__dirname, "..", "RadioMeta", "WebUI", "RadioMetaPlayerIntegration.js"), "utf8");
 const shellMarker = (shell.match(/__radioMetaDashboardControllerInfo_v\d+/) || [])[0];
@@ -51,7 +51,7 @@ const activeSession = { DeviceId: "firefox-device", NowPlayingItem: stationItem 
 const activeEntry = { session: activeSession, item: stationItem, song: "Test Song", artist: "Test Artist", station: "Test Station" };
 const value = (object, pascal, camel) => object ? (object[pascal] !== undefined ? object[pascal] : (object[camel] !== undefined ? object[camel] : "")) : "";
 const fakeWindow = {
-    __radioMetaPlayerIntegration1366: {
+    __radioMetaPlayerIntegration1367: {
         modules: {
             currentPlayer: { get: () => ({ isLocalPlayer: true }) },
             playbackManager: { currentItem: () => ({ Id: "strm-station-id" }) }

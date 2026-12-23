@@ -40,6 +40,18 @@
                 return;
             }
 
+            var learnedShow = target.closest('button[data-learned-show]');
+            if (learnedShow) {
+                toggleLearnedStation(learnedShow.getAttribute('data-learned-show'));
+                return;
+            }
+
+            var learnedDelete = target.closest('button.radio-learned-delete');
+            if (learnedDelete) {
+                deleteLearnedSounds(learnedDelete);
+                return;
+            }
+
             var stationLevelReset = target.closest('button[data-station-level-reset]');
             if (stationLevelReset) {
                 resetStationLevel(stationLevelReset.getAttribute('data-station-level-reset'), stationLevelReset.getAttribute('data-station-level-name'));
@@ -218,6 +230,7 @@
             loadTitleCleanupRules();
             loadTitleCorrections();
             loadStationLevels();
+            loadLearnedSounds();
             loadPathSettings();
 
             if (refreshTimer === null) {

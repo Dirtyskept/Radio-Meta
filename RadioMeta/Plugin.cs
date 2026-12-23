@@ -180,6 +180,22 @@ public sealed class RadioMetaPlugin :
 
     public RadioStationLevelStore? StationLevelStore { get; private set; }
 
+    /// <summary>Learned break sounds shared by every user (1.3.167).</summary>
+    public RadioLearnedSoundStore? LearnedSoundStore { get; private set; }
+
+    public void InitializeLearnedSoundStore(ILogger logger)
+    {
+        var configurationDirectory = Path.GetDirectoryName(ConfigurationFilePath);
+        if (string.IsNullOrWhiteSpace(configurationDirectory))
+        {
+            throw new InvalidOperationException("The Radio Meta configuration directory could not be determined.");
+        }
+
+        LearnedSoundStore = new RadioLearnedSoundStore(
+            Path.Combine(configurationDirectory, "RadioMetaLearnedSounds"),
+            message => logger.Error(message));
+    }
+
     public string GetBufferBar()
     {
         var value = Configuration.BufferBar;
@@ -519,6 +535,17 @@ public sealed class RadioMetaEntryPoint : IServerEntryPoint
         {
             _logger.Error(
                 "Radio station levels could not be initialized ({0}).",
+                ex.GetType().Name);
+        }
+
+        try
+        {
+            _plugin.InitializeLearnedSoundStore(_logger);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(
+                "Radio Meta learned sounds could not be initialized ({0}).",
                 ex.GetType().Name);
         }
 
