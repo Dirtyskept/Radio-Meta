@@ -85,6 +85,57 @@ var tests = new List<(string Name, Action Test)>
             try { File.Delete(path); } catch { }
         }
     }),
+    ("Learned sounds: duplicates kept once, maker/admin rules, deleted markers, limits (1.3.167)", () =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rm-learned-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new RadioLearnedSoundStore(dir);
+            var now = DateTimeOffset.UtcNow;
+            var random = new Random(7);
+            uint[] Prints() => Enumerable.Range(0, 430).Select(_ => (uint)random.Next()).ToArray();
+            var a = Prints();
+            var b = Prints();
+            RadioLearnedSound Sound(string id, uint[] bits, bool edited = false, int? lift = null) => new()
+            {
+                Id = id, Kind = "start", Bits = RadioLearnedSoundStore.EncodeBits(bits), Anchor = 200,
+                LiftAnchor = lift, StepSeconds = 0.0232, Edited = edited
+            };
+            Equal("", store.Save("101", "Test FM", Sound("s1", a), new byte[430 * 48], "u1", "Dirt", false, now).Error ?? "");
+            Equal("True", store.GetStation("101")!.Sounds[0].HasPicture.ToString());
+            // Taught again (a tenth of the bits differ): kept once.
+            var near = a.Select((x, i) => i % 10 == 0 ? ~x : x).ToArray();
+            Equal("s1", store.Save("101", "Test FM", Sound("s2", near), null, "u2", "Farty", false, now).DuplicateOf ?? "");
+            // Another user's edited copy is kept as its own.
+            Equal("", store.Save("101", "Test FM", Sound("s3", near, edited: true), null, "u2", "Farty", false, now).DuplicateOf ?? "");
+            // Different sound: added; lift markers clamped into the prints.
+            var added = store.Save("101", "Test FM", Sound("s4", b, lift: 9999), null, "u2", "Farty", false, now).Sound!;
+            Equal("429", added.LiftAnchor?.ToString(CultureInfo.InvariantCulture) ?? "");
+            // Padded prints are stored plain; too many prints refused.
+            var padded = new RadioLearnedSound { Id = "s5", Kind = "end", Bits = " " + RadioLearnedSoundStore.EncodeBits(Prints()) + " ", Anchor = 5 };
+            var stored = store.Save("101", "Test FM", padded, null, "u2", "Farty", false, now).Sound!;
+            Equal("False", stored.Bits.Contains(' ').ToString());
+            Equal("False", string.IsNullOrEmpty(store.Save("101", "Test FM", Sound("s6", new uint[1001]), null, "u2", "Farty", false, now).Error).ToString());
+            // Markers: only the maker or an admin.
+            Equal("False", string.IsNullOrEmpty(store.Save("101", "", Sound("s1", a), null, "u2", "Farty", false, now).Error).ToString());
+            Equal("", store.Save("101", "", Sound("s1", a), null, "u9", "Admin", true, now).Error ?? "");
+            // Deleting: a user only their own; an admin anyone's; a deleted id stays deleted.
+            Equal("0", store.Delete("101", new[] { "s1" }, null, "u2", false, now).ToString(CultureInfo.InvariantCulture));
+            Equal("1", store.Delete("101", new[] { "s4" }, null, "u2", false, now).ToString(CultureInfo.InvariantCulture));
+            Equal("True", store.Save("101", "", Sound("s4", b), null, "u2", "Farty", false, now).Deleted.ToString());
+            Equal("1", store.Delete(null, null, "u1", "u9", true, now).ToString(CultureInfo.InvariantCulture));
+            var reloaded = new RadioLearnedSoundStore(dir).GetStation("101")!;
+            Equal("2|2", reloaded.Sounds.Count(sound => sound.Deleted).ToString(CultureInfo.InvariantCulture) + "|" +
+                reloaded.Sounds.Count(sound => !sound.Deleted).ToString(CultureInfo.InvariantCulture));
+            // Unsafe ids never reach the disk.
+            Equal("False", RadioLearnedSoundStore.IsValidId("../x").ToString());
+            Equal("False", RadioLearnedSoundStore.IsValidStationId("12a").ToString());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }),
     ("Artist repeated at the start of the title is removed (1.3.157)", () =>
     {
         var parsed = RadioStreamTitleParser.SplitStreamTitle("Ella Langley - Ella Langley - Choosin' Texas");

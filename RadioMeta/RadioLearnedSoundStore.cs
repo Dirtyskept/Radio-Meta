@@ -24,6 +24,13 @@ public sealed class RadioLearnedSoundStore
     public const int MaxBitsSteps = 1000;
     public const int MaxPictureBytes = 1000 * 48;
     public const int MaxSoundsPerStation = 200;
+    /// <summary>Kept per station including deleted markers (the oldest markers go first).</summary>
+    public const int MaxRecordsPerStation = 1000;
+    public const int MaxStations = 5000;
+    public const int MaxSoundsPerUser = 3000;
+    /// <summary>Longest base64 text accepted for prints and pictures (before decoding).</summary>
+    public static int MaxBitsTextLength => (MaxBitsSteps * 4 + 2) / 3 * 4;
+    public static int MaxPictureTextLength => (MaxPictureBytes + 2) / 3 * 4;
     private static readonly TimeSpan DeletedKeptFor = TimeSpan.FromDays(90);
     private static readonly Regex IdPattern = new("^[A-Za-z0-9-]{1,64}$", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> Kinds = new(StringComparer.Ordinal) { "start", "end", "notBreak", "notEnd" };
@@ -99,6 +106,7 @@ public sealed class RadioLearnedSoundStore
         {
             if (!_stations.TryGetValue(stationId, out var station))
             {
+                if (_stations.Count >= MaxStations) return RadioLearnedSaveResult.Fail("Too many stations have learned sounds.");
                 station = new RadioLearnedStation { StationId = stationId, StationName = stationName };
                 _stations[stationId] = station;
             }
@@ -113,13 +121,11 @@ public sealed class RadioLearnedSoundStore
                     return RadioLearnedSaveResult.Fail("Only the user who taught this sound, or an administrator, can change it.");
                 }
                 var steps = existing.Steps;
-                existing.Anchor = Math.Clamp(incoming.Anchor, 0, Math.Max(0, steps - 1));
-                existing.LiftAnchor = existing.Kind == "start" && incoming.LiftAnchor is int lift
-                    ? Math.Clamp(lift, existing.Anchor + 1, Math.Max(existing.Anchor + 1, steps - 1))
-                    : null;
+                existing.Anchor = ClampAnchor(incoming.Anchor, steps);
+                existing.LiftAnchor = ClampLift(existing.Kind, existing.Anchor, incoming.LiftAnchor, steps);
                 existing.TapOffset = incoming.TapOffset;
                 existing.Edited = existing.Edited || incoming.Edited;
-                if (picture is not null && !existing.HasPicture && WritePicture(existing.Id, picture)) existing.HasPicture = true;
+                if (picture is not null && !existing.HasPicture && WritePicture(existing.Id, picture, steps)) existing.HasPicture = true;
                 existing.UpdatedUtc = now;
                 station.UpdatedUtc = now;
                 Save(station);
@@ -133,22 +139,33 @@ public sealed class RadioLearnedSoundStore
             }
 
             var bits = DecodeBits(incoming.Bits);
-            var duplicate = station.Sounds.FirstOrDefault(sound =>
-                !sound.Deleted && sound.Kind == incoming.Kind && IsSameSound(sound, bits, incoming.Anchor));
-            if (duplicate is not null)
+            if (bits.Length == 0 || bits.Length > MaxBitsSteps)
             {
-                // The edited one is kept; between two unedited ones, the newest markers.
-                if (incoming.Edited && !duplicate.Edited &&
-                    (isAdmin || string.Equals(duplicate.CreatedByUserId, userId, StringComparison.OrdinalIgnoreCase)))
+                return RadioLearnedSaveResult.Fail("The sound was not accepted (its prints are missing or too long).");
+            }
+            var duplicate = station.Sounds.FirstOrDefault(sound =>
+                !sound.Deleted && sound.Kind == incoming.Kind && IsSameSound(sound, bits, incoming.Anchor, incoming.StepSeconds));
+            var mayChangeDuplicate = duplicate is not null &&
+                (isAdmin || string.Equals(duplicate.CreatedByUserId, userId, StringComparison.OrdinalIgnoreCase));
+            // An edited sound matching someone else's unedited one is kept as its own
+            // (its maker's edit isn't thrown away); otherwise the sound is kept once.
+            if (duplicate is not null && !(incoming.Edited && !duplicate.Edited && !mayChangeDuplicate))
+            {
+                // The edited one is kept.
+                if (incoming.Edited && !duplicate.Edited)
                 {
-                    duplicate.Anchor = Math.Clamp(incoming.Anchor, 0, Math.Max(0, duplicate.Steps - 1));
-                    duplicate.LiftAnchor = duplicate.Kind == "start" ? incoming.LiftAnchor : null;
+                    duplicate.Anchor = ClampAnchor(incoming.Anchor, duplicate.Steps);
+                    duplicate.LiftAnchor = ClampLift(duplicate.Kind, duplicate.Anchor, incoming.LiftAnchor, duplicate.Steps);
                     duplicate.Edited = true;
                     duplicate.UpdatedUtc = now;
                     station.UpdatedUtc = now;
+                    Save(station);
                 }
-                duplicate.Sightings += 1;
-                Save(station);
+                else if (duplicate.Sightings < int.MaxValue)
+                {
+                    // (Counted in memory; saved with the next change.)
+                    duplicate.Sightings += 1;
+                }
                 return RadioLearnedSaveResult.Ok(Copy(duplicate), duplicate.Id);
             }
 
@@ -156,15 +173,27 @@ public sealed class RadioLearnedSoundStore
             {
                 return RadioLearnedSaveResult.Fail("This station already has " + MaxSoundsPerStation + " learned sounds.");
             }
+            if (_stations.Values.Sum(other => other.Sounds.Count(sound => !sound.Deleted &&
+                    string.Equals(sound.CreatedByUserId, userId, StringComparison.OrdinalIgnoreCase))) >= MaxSoundsPerUser)
+            {
+                return RadioLearnedSaveResult.Fail("You already have " + MaxSoundsPerUser + " learned sounds.");
+            }
+            // Room for the new record: the oldest deleted markers go first.
+            while (station.Sounds.Count >= MaxRecordsPerStation)
+            {
+                var oldest = station.Sounds.Where(sound => sound.Deleted).OrderBy(sound => sound.UpdatedUtc).FirstOrDefault();
+                if (oldest is null) return RadioLearnedSaveResult.Fail("This station has too many learned sounds.");
+                station.Sounds.Remove(oldest);
+            }
 
             var added = new RadioLearnedSound
             {
                 Id = incoming.Id,
                 Kind = incoming.Kind,
-                Bits = incoming.Bits,
-                Anchor = Math.Clamp(incoming.Anchor, 0, Math.Max(0, bits.Length - 1)),
-                LiftAnchor = incoming.Kind == "start" ? incoming.LiftAnchor : null,
-                LearnedAnchor = incoming.LearnedAnchor,
+                // Stored in its plain form (no padding or spaces).
+                Bits = EncodeBits(bits),
+                Anchor = ClampAnchor(incoming.Anchor, bits.Length),
+                LearnedAnchor = incoming.LearnedAnchor is int learned ? ClampAnchor(learned, bits.Length) : null,
                 StepSeconds = incoming.StepSeconds,
                 TapOffset = incoming.TapOffset,
                 LearnedAt = incoming.LearnedAt == default ? now : incoming.LearnedAt,
@@ -174,7 +203,8 @@ public sealed class RadioLearnedSoundStore
                 UpdatedUtc = now,
                 Sightings = 1
             };
-            if (picture is not null && WritePicture(added.Id, picture)) added.HasPicture = true;
+            added.LiftAnchor = ClampLift(added.Kind, added.Anchor, incoming.LiftAnchor, bits.Length);
+            if (picture is not null && WritePicture(added.Id, picture, bits.Length)) added.HasPicture = true;
             station.Sounds.Add(added);
             station.UpdatedUtc = now;
             Save(station);
@@ -243,8 +273,26 @@ public sealed class RadioLearnedSoundStore
     /// a quarter of their bits over at least 2 seconds. Different sound differs in
     /// about half.
     /// </summary>
-    internal static bool IsSameSound(RadioLearnedSound kept, uint[] bits, int anchor)
+    internal static int ClampAnchor(int anchor, int steps) => Math.Clamp(anchor, 0, Math.Max(0, steps - 1));
+
+    /// <summary>A lift marker only on a break start, after the duck and inside the prints; else none.</summary>
+    internal static int? ClampLift(string kind, int anchor, int? lift, int steps)
     {
+        if (kind != "start" || lift is not int value || anchor + 1 > steps - 1) return null;
+        return Math.Clamp(value, anchor + 1, steps - 1);
+    }
+
+    internal static string EncodeBits(uint[] bits)
+    {
+        var bytes = new byte[bits.Length * 4];
+        for (var i = 0; i < bits.Length; i++) BitConverter.TryWriteBytes(bytes.AsSpan(i * 4, 4), bits[i]);
+        return Convert.ToBase64String(bytes);
+    }
+
+    internal static bool IsSameSound(RadioLearnedSound kept, uint[] bits, int anchor, double? stepSeconds = null)
+    {
+        // Prints made at a different step length can't be compared step by step.
+        if (kept.StepSeconds is double a1 && stepSeconds is double b1 && Math.Abs(a1 - b1) > 0.01 * Math.Max(a1, b1)) return false;
         var keptBits = DecodeBits(kept.Bits);
         if (keptBits.Length == 0 || bits.Length == 0) return false;
         const int window = 260;
@@ -287,9 +335,10 @@ public sealed class RadioLearnedSoundStore
 
     private string PicturePath(string soundId) => Path.Combine(_pictureFolder, soundId + ".pic");
 
-    private bool WritePicture(string soundId, byte[] picture)
+    private bool WritePicture(string soundId, byte[] picture, int steps)
     {
-        if (picture.Length == 0 || picture.Length > MaxPictureBytes || picture.Length % 48 != 0) return false;
+        // One row of 48 pitch bands per print.
+        if (picture.Length == 0 || picture.Length > MaxPictureBytes || picture.Length != steps * 48) return false;
         try
         {
             var path = PicturePath(soundId);
@@ -344,6 +393,8 @@ public sealed class RadioLearnedSoundStore
                 {
                     var station = JsonSerializer.Deserialize<RadioLearnedStation>(File.ReadAllText(path), JsonOptions);
                     if (station is null || !IsValidStationId(station.StationId)) continue;
+                    // (A file whose name doesn't match its station is left alone.)
+                    if (!string.Equals(Path.GetFileName(path), "station-" + station.StationId + ".json", StringComparison.Ordinal)) continue;
                     station.Sounds ??= new List<RadioLearnedSound>();
                     station.Sounds.RemoveAll(sound => sound is null || !IsValidId(sound.Id) || !IsValidKind(sound.Kind));
                     _stations[station.StationId] = station;

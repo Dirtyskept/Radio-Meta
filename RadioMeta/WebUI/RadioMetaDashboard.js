@@ -2169,6 +2169,7 @@ define([], function () {
         // Shared by every user (taught in Embience). Admins delete a station's,
         // one user's, or single sounds here.
         var learnedSoundsRequestInProgress = false;
+        var learnedSoundsReloadWanted = false;
         var learnedSoundsOpenStation = '';
 
         function learnedKindName(kind) {
@@ -2232,6 +2233,8 @@ define([], function () {
                     'data-learned-delete-station': stationId, 'data-learned-name': name }));
                 container.appendChild(row);
                 users.forEach(function (user) {
+                    // (No user id: nothing to delete by user; the station row deletes all.)
+                    if (!String(getValue(user, 'UserId', 'userId') || '')) return;
                     var userRow = document.createElement('div');
                     userRow.className = 'listItem radio-learned-user';
                     userRow.style.paddingLeft = '2em';
@@ -2294,7 +2297,12 @@ define([], function () {
 
         function loadLearnedSounds() {
             var status = radioMetaById('radioLearnedSoundsStatus');
-            if (!status || learnedSoundsRequestInProgress) return;
+            if (!status) return;
+            if (learnedSoundsRequestInProgress) {
+                // One more load once this one is done (after a delete, or opening a station).
+                learnedSoundsReloadWanted = true;
+                return;
+            }
             learnedSoundsRequestInProgress = true;
             ApiClient.getJSON(ApiClient.getUrl('RadioMeta/LearnedSounds'))
                 .then(function (data) {
@@ -2306,7 +2314,13 @@ define([], function () {
                     status.textContent = 'Unable to load learned break sounds: ' + (error && error.message ? error.message : String(error));
                     console.error('Radio Meta learned sounds load:', error);
                 })
-                .finally(function () { learnedSoundsRequestInProgress = false; });
+                .finally(function () {
+                    learnedSoundsRequestInProgress = false;
+                    if (learnedSoundsReloadWanted) {
+                        learnedSoundsReloadWanted = false;
+                        loadLearnedSounds();
+                    }
+                });
         }
 
         function toggleLearnedStation(stationId) {
@@ -2331,7 +2345,7 @@ define([], function () {
                 ApiClient.ajax({
                     type: 'POST',
                     url: ApiClient.getUrl('RadioMeta/LearnedSounds/Delete'),
-                    data: JSON.stringify({ StationId: stationId, SoundIds: soundId ? [soundId] : [], UserId: userId }),
+                    data: JSON.stringify({ StationId: stationId, SoundIds: soundId ? [soundId] : [], OfUserId: userId }),
                     contentType: 'application/json',
                     dataType: 'json'
                 }).then(radioMetaReadJson).then(function (data) {

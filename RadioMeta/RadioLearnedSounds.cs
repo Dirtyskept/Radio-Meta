@@ -116,7 +116,8 @@ public sealed class DeleteRadioLearnedSounds : IReturn<RadioLearnedSoundDeleteRe
 {
     public string StationId { get; set; } = string.Empty;
     public List<string> SoundIds { get; set; } = new();
-    public string UserId { get; set; } = string.Empty;
+    /// <summary>Whose sounds (an Emby user id). Not called UserId, which Emby may treat as the caller.</summary>
+    public string OfUserId { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -147,11 +148,14 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
             return new RadioLearnedSoundIndexResponse { Error = "Radio Meta learned sounds are not available." };
         }
 
+        var isAdmin = caller.User.Policy?.IsAdministrator == true;
         return new RadioLearnedSoundIndexResponse
         {
-            IsAdmin = caller.User.Policy?.IsAdministrator == true,
+            IsAdmin = isAdmin,
             UserId = UserIdText(caller),
+            // A user sees only stations they can play (admins: all, to manage them).
             Stations = store.ListStations()
+                .Where(station => isAdmin || TryGetStation(station.StationId, caller.User, out _))
                 .OrderBy(station => station.StationName, StringComparer.OrdinalIgnoreCase)
                 .Select(station => new RadioLearnedSoundIndexStation
                 {
@@ -178,12 +182,13 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
     {
         var store = RadioMetaPlugin.Instance?.LearnedSoundStore;
         var stationId = NormalizeStationId(request?.StationId);
-        if (store is null || GetCaller()?.User is null)
+        var caller = GetCaller();
+        if (store is null || caller?.User is null)
         {
             return new RadioLearnedSoundStationResponse { Error = "Radio Meta learned sounds are not available.", StationId = stationId };
         }
 
-        var station = stationId.Length == 0 ? null : store.GetStation(stationId);
+        var station = stationId.Length == 0 || !CanSee(stationId, caller.User) ? null : store.GetStation(stationId);
         if (station is null)
         {
             return new RadioLearnedSoundStationResponse { StationId = stationId };
@@ -201,14 +206,15 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
     public object Get(GetRadioLearnedSoundPicture request)
     {
         var store = RadioMetaPlugin.Instance?.LearnedSoundStore;
-        if (store is null || GetCaller()?.User is null)
+        var caller = GetCaller();
+        if (store is null || caller?.User is null)
         {
             return new RadioLearnedSoundPictureResponse { Error = "Radio Meta learned sounds are not available." };
         }
 
         var stationId = NormalizeStationId(request?.StationId);
         var soundId = (request?.SoundId ?? string.Empty).Trim();
-        var station = stationId.Length == 0 ? null : store.GetStation(stationId);
+        var station = stationId.Length == 0 || !CanSee(stationId, caller.User) ? null : store.GetStation(stationId);
         if (station is null || !station.Sounds.Any(sound => sound.Id == soundId && !sound.Deleted && sound.HasPicture))
         {
             return new RadioLearnedSoundPictureResponse { Error = "No picture is kept for this sound." };
@@ -242,11 +248,10 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
             return new RadioLearnedSoundSaveResponse { Error = "The sound was not accepted: the station is not an item you can play." };
         }
 
-        var existing = store.GetStation(stationId)?.Sounds.FirstOrDefault(sound => sound.Id == soundId);
-        var bits = RadioLearnedSoundStore.DecodeBits(request.Bits);
-        if (existing is null && (bits.Length == 0 || bits.Length > RadioLearnedSoundStore.MaxBitsSteps))
+        if ((request.Bits?.Length ?? 0) > RadioLearnedSoundStore.MaxBitsTextLength ||
+            (request.Picture?.Length ?? 0) > RadioLearnedSoundStore.MaxPictureTextLength)
         {
-            return new RadioLearnedSoundSaveResponse { Error = "The sound was not accepted (its prints are missing or too long)." };
+            return new RadioLearnedSoundSaveResponse { Error = "The sound was not accepted (too large)." };
         }
         if (request.StepSeconds is double step && (double.IsNaN(step) || step <= 0 || step > 1))
         {
@@ -262,7 +267,7 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
         {
             try { picture = Convert.FromBase64String(request.Picture); }
             catch (FormatException) { picture = null; }
-            if (picture is not null && (picture.Length > RadioLearnedSoundStore.MaxPictureBytes || picture.Length % 48 != 0)) picture = null;
+            if (picture is not null && picture.Length > RadioLearnedSoundStore.MaxPictureBytes) picture = null;
         }
 
         var incoming = new RadioLearnedSound
@@ -301,7 +306,7 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
         var stationId = NormalizeStationId(request?.StationId);
         var ids = request?.SoundIds?.Select(id => (id ?? string.Empty).Trim())
             .Where(RadioLearnedSoundStore.IsValidId).ToList();
-        var ofUser = (request?.UserId ?? string.Empty).Trim();
+        var ofUser = (request?.OfUserId ?? string.Empty).Trim();
         if (stationId.Length == 0 && (ids is null || ids.Count == 0) && ofUser.Length == 0)
         {
             return new RadioLearnedSoundDeleteResponse { Error = "Nothing to delete was given." };
@@ -331,7 +336,11 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
         catch { return null; }
     }
 
-    // Any item this user can see (stations are audio items or channels).
+    private bool CanSee(string stationId, User user) =>
+        user.Policy?.IsAdministrator == true || TryGetStation(stationId, user, out _);
+
+    // A live station this user can see, as Embience counts one: audio or a channel
+    // item with no running time, a .strm link, or a Live TV channel.
     private bool TryGetStation(string itemId, User user, out string stationName)
     {
         stationName = string.Empty;
@@ -340,6 +349,14 @@ public sealed class RadioLearnedSoundsApiService : IService, IRequiresRequest
             if (!long.TryParse(itemId, NumberStyles.None, CultureInfo.InvariantCulture, out var internalId) || internalId <= 0) return false;
             var item = _libraryManager.GetItemById(internalId);
             if (item is null || !item.IsVisible(user)) return false;
+            var noRunTime = !item.RunTimeTicks.HasValue || item.RunTimeTicks.Value <= 0;
+            var typeName = item.GetType().Name;
+            var strm = (item.Path ?? string.Empty).EndsWith(".strm", StringComparison.OrdinalIgnoreCase);
+            var live = strm ||
+                (noRunTime && string.Equals(item.MediaType, "Audio", StringComparison.OrdinalIgnoreCase)) ||
+                (noRunTime && typeName.StartsWith("Channel", StringComparison.Ordinal)) ||
+                typeName.Contains("TvChannel", StringComparison.Ordinal);
+            if (!live) return false;
             stationName = (item.Name ?? string.Empty).Trim();
             return true;
         }

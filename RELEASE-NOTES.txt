@@ -11,12 +11,13 @@ quarter of their bits over at least 2 seconds) is kept once; the edited one
 wins. Any signed-in user can read and add (for a station they can see);
 only a sound's maker or an administrator can move its markers or delete it.
 Deleted sounds stay as markers for 90 days so every app removes them too.
-Settings tab, "Learned break sounds": stations with their sounds and who
-taught them; delete a station's sounds, one user's, or single sounds. Routes:
+Only live stations are accepted (as Embience counts them), and a user sees
+only stations they can play. Settings tab, "Learned break sounds": stations
+with their sounds and who taught them; delete a station's sounds, one
+user's, or single sounds. Routes:
 GET /RadioMeta/LearnedSounds, GET /RadioMeta/LearnedSounds/Station,
 GET /RadioMeta/LearnedSounds/Picture, POST /RadioMeta/LearnedSounds/Sound,
 POST /RadioMeta/LearnedSounds/Delete. Everything in v1.3.166 is retained:
-
 
 The web players always show the buffer bar with times. The lettered LIVE line
 is gone from Emby's web big player and mini-player: while a live station plays
